@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application structure
+- Keep vocabulary data, filtering, and serialization in `src/features/vocabulary/vocabulary.ts`, separate from the shared three-view workspace, so every view and export uses the same collection.
+- Treat the workspace as an in-memory UI simulation with preloaded sample data; do not introduce browser persistence or live page capture without a request for those capabilities.
+- Define workspace styling and priority colors in the global semantic design system so English and Persian views remain visually consistent.
