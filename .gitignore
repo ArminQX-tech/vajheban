@@ -16,6 +16,13 @@ dist-ssr
 .nitro
 *.local
 
+# Chrome Extension build output / packaged releases
+dist-extension
+*.zip
+
+# Playwright MCP artifacts
+.playwright-mcp/
+
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars

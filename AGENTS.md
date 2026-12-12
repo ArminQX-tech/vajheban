@@ -29,7 +29,77 @@ use the editor.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
 
+# VocaVault (Chrome Extension)
+
+## Project overview
+- **Project name:** VocaVault (the UI prototype codebase is `vajheban`)
+- **Workspace path:** `D:\TranslationExtension\vajheban`
+- **Stack:** Vite, TypeScript, React 19, TanStack Start, Tailwind v4 + shadcn/ui
+- **Goal:** production-ready **Chrome Extension (Manifest V3)** with real extension
+  capabilities (manifest, service worker, content script) and persistent storage
+  via `chrome.storage.local`, while the existing TanStack Start app stays as the
+  Lovable/web preview.
+
 ## Application structure
-- Keep vocabulary data, filtering, and serialization in `src/features/vocabulary/vocabulary.ts`, separate from the shared three-view workspace, so every view and export uses the same collection.
-- Treat the workspace as an in-memory UI simulation with preloaded sample data; do not introduce browser persistence or live page capture without a request for those capabilities.
-- Define workspace styling and priority colors in the global semantic design system so English and Persian views remain visually consistent.
+- Keep vocabulary data, filtering, and serialization in
+  `src/features/vocabulary/vocabulary.ts`, separate from the shared three-view
+  workspace, so every view and export uses the same collection.
+- Share one set of view components between the web preview and the extension
+  build. Do not fork the dashboard, popup, or selection tooltip into divergent
+  copies; extract them into `src/features/vocabulary/components/`.
+- Persist vocabulary and settings only through the storage adapter
+  (`chrome.storage.local` in the extension, `localStorage` in the web preview,
+  in-memory in tests). View components must not call `chrome.storage` or
+  `localStorage` directly.
+- Keep the extension entry points, manifest, service worker, and content script
+  under `src/extension/`. The built extension is `dist-extension/`.
+- Define workspace styling and priority colors in the global semantic design
+  system so English and Persian views remain visually consistent. The content
+  script may only carry its own shadow-DOM styles.
+
+## Current status & verification baseline
+- Dependencies, test suite, and the TanStack Start build are verified
+  (`npx tsc --noEmit`, `npm test`, `npm run build`, `npm run lint`).
+- Steps 1–3 are done: repo hygiene, the storage layer
+  (`src/features/vocabulary/storage.ts`, `use-vocabulary.ts`), the shared view
+  components under `src/features/vocabulary/components/`, and the static MV3
+  pipeline (`vite.config.extension.ts`, `vite.config.extension-content.ts`,
+  `src/extension/`). `npm run build:extension` emits `dist-extension/` and runs
+  `scripts/validate-extension.mjs`.
+- The content script is registered but only answers a ping; the selection chip
+  is step 4. Loading `dist-extension/` unpacked in Chrome is still the required
+  runtime proof for storage and service-worker changes.
+- Approved architecture: dual build. `vite.config.ts` and the TanStack Start
+  routes stay untouched for the web preview; `vite.config.extension.ts` emits
+  the static SPA + MV3 artifacts into `dist-extension/`.
+
+## Build targets
+- **Web preview (Lovable):** `npm run build` → `.output/` (SSR/Nitro). Do not
+  repurpose this output for the extension.
+- **Extension:** `npm run build:extension` → `dist-extension/`, then load that
+  folder unpacked in Chrome. Never edit its contents by hand.
+
+## Roadmap & priorities
+1. **Hygiene cleanup:** normalize line endings with `.gitattributes` and keep
+   the repo tidy before/during structural edits.
+2. **Storage layer:** `chrome.storage.local` adapter with a web fallback, seeded
+   once behind a versioned flag, plus a shared vocabulary repository/hook.
+3. **Manifest V3 & static SPA:** extension build pipeline, `manifest.json`,
+   popup and dashboard pages, service worker, icons.
+4. **Content script:** live selection capture with a shadow-DOM save chip and
+   `chrome.storage` sync. (Optional/as needed.)
+5. **Tooling:** keep `scripts/validate-extension.mjs` and the `mv3-builder`
+   skill green at each step.
+
+## Working guidelines
+- **Be incremental:** one roadmap step at a time; never rewrite everything at
+  once.
+- **Verify after changes:** run type-checking, tests, the web build, and the
+  extension build/validation after significant edits. Report broken assumptions
+  (SSR/Nitro vs. static bundling, `chrome.*` types).
+- **Preserve existing UI/UX:** keep working flows and vocabulary features intact
+  while wiring real extension mechanics underneath.
+- **Ask before destructive changes:** confirm before deleting files, altering
+  `vite.config.ts`/routing, force-pushing, rebasing, or rewriting pushed history.
+- **Line endings:** LF in the repository (`* text=auto eol=lf`). Do not commit
+  CRLF files or renormalize existing history.

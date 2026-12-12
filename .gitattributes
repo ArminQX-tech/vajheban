@@ -1,0 +1,14 @@
+# Normalize line endings: LF in the repository and in every checkout.
+# core.autocrlf may still be true globally; this file wins for this repo.
+* text=auto eol=lf
+
+# Binary assets: never convert line endings.
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.woff binary
+*.woff2 binary
+*.zip binary

@@ -1847,3 +1847,71 @@ h1 {
     transition: none !important;
   }
 }
+
+/* --- Persistence states and inline editing ------------------------------- */
+.missing-translation {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.vault-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 420px;
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--muted-foreground);
+  animation: enter-view 0.25s ease;
+}
+.vault-loading p {
+  font-size: 13px;
+}
+.detail-edit {
+  display: grid;
+  gap: 12px;
+  padding: 6px 0 2px;
+}
+.detail-edit label {
+  display: grid;
+  gap: 6px;
+}
+.detail-edit label > span {
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.missing-hint {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  padding: 2px 0 4px;
+}
+.source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+  padding: 2px 0;
+  width: fit-content;
+}
+.source-link:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+.detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}

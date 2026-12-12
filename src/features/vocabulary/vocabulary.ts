@@ -9,7 +9,14 @@ export type Vocabulary = {
   priority: Priority;
   date: string;
   favorite: boolean;
+  /** Page the word was captured from, when it came from the content script. */
+  sourceUrl?: string;
 };
+
+/** Captured words start with an empty translation until the user fills it in. */
+export function needsTranslation(word: Vocabulary): boolean {
+  return word.translation.trim().length === 0;
+}
 export const priorities: { value: Priority; label: string; english: string }[] = [
   { value: "urgent", label: "حیاتی", english: "Urgent" },
   { value: "medium", label: "متوسط", english: "Medium" },
