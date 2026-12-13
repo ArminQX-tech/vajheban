@@ -44,10 +44,13 @@ export function DetailDialog({
   onSpeak: (word: string) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => draftFrom(word));
+  const wordId = word?.id ?? null;
 
   useEffect(() => {
     setDraft(draftFrom(word));
-  }, [word]);
+    // Reset only when switching to a different word so priority toggles don't wipe edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wordId]);
 
   if (!word) return null;
 
@@ -61,17 +64,19 @@ export function DetailDialog({
   })();
 
   const dirty =
-    draft.translation !== word.translation ||
-    draft.pos !== word.pos ||
-    draft.context !== word.context;
+    draft.translation.trim() !== word.translation ||
+    draft.pos.trim() !== word.pos ||
+    draft.context.trim() !== word.context;
 
   const save = () => {
-    onUpdate(word.id, {
+    const trimmed = {
       translation: draft.translation.trim(),
       pos: draft.pos.trim(),
       context: draft.context.trim(),
       priority: draft.priority,
-    });
+    };
+    setDraft(trimmed);
+    onUpdate(word.id, trimmed);
     toast.success(`${word.word} updated`);
   };
 

@@ -134,6 +134,57 @@ describe("vocabulary storage", () => {
   it("formats dates in local time", () => {
     expect(toLocalDateString(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
   });
+
+  it("serializes concurrent writes without losing updates", async () => {
+    const backing = createMemoryArea();
+    const slowArea: StorageArea = {
+      async get(keys) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return backing.get(keys);
+      },
+      async set(items) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return backing.set(items);
+      },
+    };
+    const store = createVocabularyStore(slowArea, { seed: [], now: fixedNow });
+
+    await Promise.all([
+      store.addWord({ word: "Ephemeral" }),
+      store.addWord({ word: "Eloquent" }),
+      store.addWord({ word: "Resilience" }),
+    ]);
+
+    const words = await store.readWords();
+    expect(words.map((entry) => entry.word).sort()).toEqual([
+      "Eloquent",
+      "Ephemeral",
+      "Resilience",
+    ]);
+  });
+
+  it("normalizes partial stored entries and drops unsafe sourceUrl schemes", async () => {
+    const area = createMemoryArea({
+      [STORAGE_KEYS.words]: [
+        { id: "p-1", word: "Candor", translation: "", sourceUrl: "javascript:alert(1)" },
+        { id: "bad-entry", word: 123 },
+      ],
+    });
+    const store = createVocabularyStore(area, { seed: [], now: fixedNow });
+
+    const words = await store.readWords();
+    expect(words).toHaveLength(1);
+    expect(words[0]).toMatchObject({
+      id: "p-1",
+      word: "Candor",
+      translation: "",
+      context: "",
+      pos: "",
+      priority: "normal",
+      favorite: false,
+    });
+    expect(words[0]?.sourceUrl).toBeUndefined();
+  });
 });
 
 describe("storage targets", () => {

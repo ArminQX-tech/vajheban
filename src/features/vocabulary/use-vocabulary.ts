@@ -12,6 +12,7 @@ import {
   type Settings,
   type StorageKind,
   type UpdateWordPatch,
+  type VocabularyStore,
 } from "./storage";
 
 export type VaultStatus = "loading" | "ready" | "error";
@@ -40,13 +41,24 @@ export type VocabularyVault = {
  * inside effects, so the first client render matches the server.
  */
 export function useVocabulary(): VocabularyVault {
-  const [resolved] = useState(resolveStorageArea);
-  const store = useMemo(() => createVocabularyStore(resolved.area), [resolved.area]);
+  const [storageKind, setStorageKind] = useState<StorageKind>("memory");
+  const storeRef = useRef<VocabularyStore | null>(null);
+  const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
 
   const [status, setStatus] = useState<VaultStatus>("loading");
   const [words, setWords] = useState<Vocabulary[]>([]);
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const wordsRef = useRef<Vocabulary[]>([]);
+
+  const ensureStore = useCallback((): VocabularyStore => {
+    if (!storeRef.current) {
+      const resolved = resolveStorageArea();
+      setStorageKind(resolved.kind);
+      storeRef.current = createVocabularyStore(resolved.area);
+    }
+    return storeRef.current;
+  }, []);
 
   const setAllWords = useCallback((next: Vocabulary[]) => {
     wordsRef.current = next;
@@ -54,17 +66,48 @@ export function useVocabulary(): VocabularyVault {
   }, []);
 
   const refresh = useCallback(async () => {
+    const store = storeRef.current;
+    if (!store) return;
+
+    const seq = ++refreshSeqRef.current;
     try {
       const [nextWords, nextSettings] = await Promise.all([
         store.readWords(),
         store.readSettings(),
       ]);
+      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
       setAllWords(nextWords);
       setSettings(nextSettings);
     } catch (error) {
       console.error("[vocavault] could not refresh storage", error);
     }
-  }, [store, setAllWords]);
+  }, [setAllWords]);
+
+  const loadVault = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
+    setStatus("loading");
+    try {
+      const resolved = resolveStorageArea();
+      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+      setStorageKind(resolved.kind);
+      const store = createVocabularyStore(resolved.area);
+      storeRef.current = store;
+
+      const [seeded, loadedSettings] = await Promise.all([
+        store.ensureSeeded(),
+        store.readSettings(),
+      ]);
+      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+      setAllWords(seeded);
+      setSettings(loadedSettings);
+      setStatus("ready");
+    } catch (error) {
+      console.error("[vocavault] could not load storage", error);
+      if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+      setAllWords([]);
+      setStatus("error");
+    }
+  }, [setAllWords]);
 
   const reportError = useCallback(
     (error: unknown) => {
@@ -76,29 +119,12 @@ export function useVocabulary(): VocabularyVault {
   );
 
   useEffect(() => {
-    let active = true;
-
-    const load = async () => {
-      try {
-        const seeded = await store.ensureSeeded();
-        const loadedSettings = await store.readSettings();
-        if (!active) return;
-        setAllWords(seeded);
-        setSettings(loadedSettings);
-        setStatus("ready");
-      } catch (error) {
-        console.error("[vocavault] could not load storage", error);
-        if (!active) return;
-        setAllWords([]);
-        setStatus("error");
-      }
-    };
-
-    void load();
+    mountedRef.current = true;
+    void loadVault();
     return () => {
-      active = false;
+      mountedRef.current = false;
     };
-  }, [store, setAllWords]);
+  }, [loadVault]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -129,7 +155,8 @@ export function useVocabulary(): VocabularyVault {
   const addWord = useCallback(
     async (input: NewWordInput): Promise<AddWordOutcome> => {
       try {
-        const result = await store.addWord(input);
+        refreshSeqRef.current += 1;
+        const result = await ensureStore().addWord(input);
         setAllWords(result.words);
         return result.added
           ? { added: true, word: result.word }
@@ -139,24 +166,26 @@ export function useVocabulary(): VocabularyVault {
         return { added: false };
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const updateWord = useCallback(
     async (id: string, patch: UpdateWordPatch) => {
       try {
-        setAllWords(await store.updateWord(id, patch));
+        refreshSeqRef.current += 1;
+        setAllWords(await ensureStore().updateWord(id, patch));
       } catch (error) {
         reportError(error);
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const removeWord = useCallback(
     async (id: string): Promise<Vocabulary | null> => {
       try {
-        const result = await store.removeWord(id);
+        refreshSeqRef.current += 1;
+        const result = await ensureStore().removeWord(id);
         setAllWords(result.words);
         return result.removed;
       } catch (error) {
@@ -164,18 +193,19 @@ export function useVocabulary(): VocabularyVault {
         return null;
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const restoreWord = useCallback(
     async (word: Vocabulary) => {
       try {
-        setAllWords(await store.restoreWord(word));
+        refreshSeqRef.current += 1;
+        setAllWords(await ensureStore().restoreWord(word));
       } catch (error) {
         reportError(error);
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const toggleFavorite = useCallback(
@@ -184,6 +214,7 @@ export function useVocabulary(): VocabularyVault {
       if (!current) return;
 
       const nextFavorite = !current.favorite;
+      refreshSeqRef.current += 1;
       setAllWords(
         wordsRef.current.map((entry) =>
           entry.id === id ? { ...entry, favorite: nextFavorite } : entry,
@@ -191,29 +222,32 @@ export function useVocabulary(): VocabularyVault {
       );
 
       try {
-        await store.setFavorite(id, nextFavorite);
+        await ensureStore().setFavorite(id, nextFavorite);
       } catch (error) {
         reportError(error);
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const setPriority = useCallback(
     async (id: string, priority: Priority) => {
       try {
-        setAllWords(await store.setPriority(id, priority));
+        refreshSeqRef.current += 1;
+        setAllWords(await ensureStore().setPriority(id, priority));
       } catch (error) {
         reportError(error);
       }
     },
-    [store, setAllWords, reportError],
+    [ensureStore, setAllWords, reportError],
   );
 
   const setAudioEnabled = useCallback(
     async (enabled: boolean) => {
+      refreshSeqRef.current += 1;
       setSettings((current) => ({ ...current, audioEnabled: enabled }));
       try {
+        const store = ensureStore();
         const current = await store.readSettings();
         await store.writeSettings({ ...current, audioEnabled: enabled });
       } catch (error) {
@@ -221,15 +255,23 @@ export function useVocabulary(): VocabularyVault {
         reportError(error);
       }
     },
-    [store, reportError],
+    [ensureStore, reportError],
   );
+
+  const reload = useCallback(async () => {
+    if (status !== "ready") {
+      await loadVault();
+      return;
+    }
+    await refresh();
+  }, [status, loadVault, refresh]);
 
   return useMemo(
     () => ({
       status,
       words,
       settings,
-      storageKind: resolved.kind,
+      storageKind,
       addWord,
       updateWord,
       removeWord,
@@ -237,13 +279,13 @@ export function useVocabulary(): VocabularyVault {
       toggleFavorite,
       setPriority,
       setAudioEnabled,
-      reload: refresh,
+      reload,
     }),
     [
       status,
       words,
       settings,
-      resolved.kind,
+      storageKind,
       addWord,
       updateWord,
       removeWord,
@@ -251,7 +293,7 @@ export function useVocabulary(): VocabularyVault {
       toggleFavorite,
       setPriority,
       setAudioEnabled,
-      refresh,
+      reload,
     ],
   );
 }

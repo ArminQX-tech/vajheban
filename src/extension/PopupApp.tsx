@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { ExtensionPopup } from "@/features/vocabulary/components/popup-view";
 import { SettingsDialog } from "@/features/vocabulary/components/settings-dialog";
@@ -66,6 +67,13 @@ export function PopupApp() {
           onDownload={download}
           onOpenExport={openDashboardTab}
         />
+      ) : vault.status === "error" ? (
+        <div className="popup-window popup-state" role="alert">
+          <p>Your vault could not be opened on this device.</p>
+          <Button variant="outline" size="sm" onClick={() => void vault.reload()}>
+            Try again
+          </Button>
+        </div>
       ) : (
         <div className="popup-window popup-state" role="status">
           <span>Opening your vault…</span>

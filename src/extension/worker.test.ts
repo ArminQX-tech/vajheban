@@ -1,0 +1,175 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createMemoryArea,
+  createVocabularyStore,
+  STORAGE_KEYS,
+  type StorageArea,
+} from "@/features/vocabulary/storage";
+import { needsTranslation } from "@/features/vocabulary/vocabulary";
+
+import { MESSAGE_SAVE_SELECTION } from "./messages";
+import { CONTEXT_MENU_ID, createWorkerController } from "./worker";
+
+function createMockAction() {
+  return {
+    setBadgeBackgroundColor: vi.fn(),
+    setBadgeTextColor: vi.fn(),
+    setBadgeText: vi.fn(),
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("extension worker controller", () => {
+  it("seeds initial vault before saving a new selection with empty translation", async () => {
+    vi.useFakeTimers();
+    const area = createMemoryArea();
+    const store = createVocabularyStore(area, {
+      seed: [
+        {
+          id: "seed-1",
+          word: "Serendipity",
+          pronunciation: "",
+          pos: "noun",
+          translation: "اتفاق خوشایند",
+          context: "Seed context.",
+          priority: "medium",
+          date: "2026-12-06",
+          favorite: false,
+        },
+      ],
+    });
+    const action = createMockAction();
+    const controller = createWorkerController({ store, action });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "  Ubiquitous ",
+      context: "Technology has become ubiquitous today.",
+      sourceUrl: "https://example.com/article",
+    });
+
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(response.added).toBe(true);
+    expect(response.word?.translation).toBe("");
+    expect(needsTranslation(response.word!)).toBe(true);
+    expect(response.word?.sourceUrl).toBe("https://example.com/article");
+
+    const words = await store.readWords();
+    expect(words.map((w) => w.word)).toEqual(["Ubiquitous", "Serendipity"]);
+    expect(action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: "#2f6f5c" });
+    expect(action.setBadgeText).toHaveBeenCalledWith({ text: "✓" });
+
+    vi.advanceTimersByTime(1500);
+    expect(action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+  });
+
+  it("deduplicates case-insensitively and flashes duplicate badge", async () => {
+    const area = createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } });
+    const store = createVocabularyStore(area, { seed: [] });
+    const action = createMockAction();
+    const controller = createWorkerController({ store, action });
+
+    await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Ephemeral",
+      context: "Cherry blossoms are ephemeral.",
+    });
+
+    const duplicate = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "ephemeral",
+    });
+
+    expect(duplicate).toMatchObject({ ok: true, added: false });
+    expect(await store.readWords()).toHaveLength(1);
+    expect(action.setBadgeBackgroundColor).toHaveBeenLastCalledWith({ color: "#526b62" });
+  });
+
+  it("flashes error badge and returns error response when storage fails", async () => {
+    const failingArea: StorageArea = {
+      async get() {
+        throw new Error("storage offline");
+      },
+      async set() {
+        throw new Error("storage offline");
+      },
+    };
+    const store = createVocabularyStore(failingArea, { seed: [] });
+    const action = createMockAction();
+    const onError = vi.fn();
+    const controller = createWorkerController({ store, action, onError });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Resilience",
+    });
+
+    expect(response).toEqual({ ok: false, error: "Storage write failed." });
+    expect(action.setBadgeBackgroundColor).toHaveBeenCalledWith({ color: "#b91c1c" });
+    expect(action.setBadgeText).toHaveBeenCalledWith({ text: "!" });
+    expect(onError).toHaveBeenCalled();
+  });
+
+  it("handles runtime messages asynchronously and ignores unrelated messages", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      {
+        seed: [],
+      },
+    );
+    const controller = createWorkerController({ store, action: createMockAction() });
+    const sendResponse = vi.fn();
+
+    expect(controller.handleRuntimeMessage({ type: "OTHER" }, sendResponse)).toBe(false);
+
+    const keepOpen = controller.handleRuntimeMessage(
+      {
+        type: MESSAGE_SAVE_SELECTION,
+        word: "Eloquent",
+        context: "An eloquent answer.",
+        sourceUrl: "javascript:alert(1)",
+      },
+      sendResponse,
+    );
+    expect(keepOpen).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(sendResponse).toHaveBeenCalledTimes(1);
+    });
+    const res = sendResponse.mock.calls[0]?.[0];
+    expect(res).toMatchObject({ ok: true, added: true });
+    expect(res.word.sourceUrl).toBeUndefined();
+  });
+
+  it("saves via context menu clicks and ignores other menu items", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      {
+        seed: [],
+      },
+    );
+    const action = createMockAction();
+    const controller = createWorkerController({ store, action });
+
+    expect(
+      await controller.handleContextMenuClick({
+        menuItemId: "other-menu",
+        selectionText: "Candor",
+      }),
+    ).toBeNull();
+
+    const result = await controller.handleContextMenuClick({
+      menuItemId: CONTEXT_MENU_ID,
+      selectionText: "Candor",
+      pageUrl: "https://example.org/post",
+    });
+
+    expect(result).toMatchObject({ ok: true, added: true });
+    expect(action.setBadgeText).toHaveBeenCalledWith({ text: "✓" });
+  });
+});

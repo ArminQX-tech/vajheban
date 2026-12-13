@@ -151,7 +151,7 @@ web build green.
       page chunks under `assets/`.
 - [x] `vite.config.extension-content.ts`: IIFE `content.js`, `emptyOutDir: false`,
       `publicDir: false` (otherwise the web preview's favicon/robots.txt leak
-      into the extension output).
+      into the extension output), and `@` path alias matching `tsconfig.json`.
 - [x] `manifest.json`: MV3, `action.default_popup`, `options_ui` → `index.html`,
       ESM service worker, `permissions: ["storage", "contextMenus"]`, explicit
       `script-src 'self'` CSP, `content_scripts` on http/https (step 4 adds the
@@ -185,8 +185,51 @@ web build green.
       active, add/favorite/delete a word, reload the extension, and confirm the
       state survives through `chrome.storage.local` (see §4).
 
+### Step 4 — Content-script selection chip — **DONE**
+- [x] Audit & harden Steps 1–3 before Step 4:
+      - `storage.ts`: serialize read-modify-write store operations via a
+        per-store queue to prevent concurrent clobbering; normalize malformed
+        stored records and restrict `sourceUrl` to `http:` / `https:`.
+      - `use-vocabulary.ts`: defer `resolveStorageArea()` out of render into
+        `useEffect` (true SSR render purity), add monotonic refresh sequencing,
+        and make `reload()` retry full seeding/load when `status === "error"`.
+      - `PopupApp.tsx`: render an explicit `"error"` state with a `"Try again"`
+        action calling `vault.reload()`.
+      - `dashboard-view.tsx` & `detail-dialog.tsx`: store `detailId` instead of
+        a stale `Vocabulary` snapshot, preserve unsaved text edits across
+        priority clicks, and filter `checked` IDs against live words.
+      - `vite.config.extension-content.ts`: add `@` alias to match
+        `vite.config.extension.ts` and `tsconfig.json`.
+- [x] `src/extension/selection-context.ts`: validate selection candidates
+      (ignore editable targets, non-letter selections, and paragraph-length
+      ranges) and extract the surrounding sentence cleanly using DOM-mapped
+      offsets, abbreviation/decimal guards, inline markup support, and centered
+      clamping for long sentences.
+- [x] `src/extension/selection-chip.ts` + `src/extension/content.ts`: mount a
+      closed Shadow DOM (`mode: "closed"`) chip with self-contained inline CSS,
+      viewport-clamped positioning, `mousedown` selection preservation,
+      `"Saving…"` / `"Saved"` / `"Already saved"` / error states, and Escape /
+      outside-click / scroll dismissal while keeping `MESSAGE_PING` and the
+      double-injection guard intact.
+- [x] `src/extension/worker.ts` + `src/extension/background.ts` +
+      `src/extension/messages.ts`: save captured selections through the worker
+      with `ensureSeeded()`, word/context/URL sanitization, case-insensitive
+      deduplication, empty `translation` (`Needs translation` fallback), and
+      debounced green/muted/red badge feedback (`✓` / `!`) on both runtime
+      messages and context-menu clicks.
+- [x] Tests & verification: 46/46 Vitest tests passing across 7 files
+      (`storage.test.ts`, `workspace.test.tsx`, `vocabulary.test.ts`,
+      `app-routing.test.tsx`, `selection-context.test.ts`, `worker.test.ts`,
+      `selection-chip.test.ts`); `npx tsc --noEmit`, `npm run lint`,
+      `npm run build`, `npm run build:extension`, and `npm run validate:extension`
+      all green.
+- [ ] **Local-only check (required before calling Step 4 verified in Chrome):**
+      load `dist-extension/` unpacked in Chrome, highlight a word on an
+      `https://` page, verify the closed Shadow DOM chip saves the word +
+      sentence context with badge feedback and updates the popup/dashboard
+      showing `Needs translation`.
+
 ### Later (not started)
-- Step 4 — content-script selection chip + sentence extraction + save via worker.
 - Step 5 — self-hosted fonts, loading/empty states, permission review, release zip.
 
 ---

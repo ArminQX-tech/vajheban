@@ -1,0 +1,429 @@
+import type { SaveSelectionResponse } from "./messages";
+import {
+  getSelectionCapture,
+  type SelectionCapture,
+  type SelectionRect,
+} from "./selection-context";
+
+export type ChipStatus = "idle" | "saving" | "saved" | "duplicate" | "error";
+
+export type SaveCaptureFn = (capture: {
+  word: string;
+  context: string;
+  sourceUrl?: string;
+}) => Promise<SaveSelectionResponse>;
+
+const HOST_ID = "vocavault-selection-host";
+const VIEWPORT_PADDING = 8;
+const CHIP_OFFSET = 10;
+
+const CHIP_STYLES = `
+:host {
+  all: initial !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  z-index: 2147483647 !important;
+  pointer-events: none !important;
+}
+* {
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+.vv-chip {
+  position: fixed;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 5px 6px 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #16241f;
+  border: 1px solid rgba(22, 36, 31, 0.14);
+  box-shadow: 0 10px 28px rgba(15, 36, 28, 0.16), 0 2px 6px rgba(15, 36, 28, 0.08);
+  pointer-events: auto;
+  font-size: 12.5px;
+  line-height: 1.2;
+  user-select: none;
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.vv-chip[data-visible="true"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.vv-chip[data-visible="false"] {
+  display: none;
+}
+.vv-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e9f3ee;
+  color: #26644f;
+  flex-shrink: 0;
+}
+.vv-word {
+  max-width: 136px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: #16241f;
+}
+.vv-save {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #2b6e57;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+.vv-save:hover:not(:disabled) {
+  background: #225845;
+}
+.vv-save:focus-visible,
+.vv-close:focus-visible {
+  outline: 2px solid #2b6e57;
+  outline-offset: 2px;
+}
+.vv-save:disabled {
+  cursor: default;
+  opacity: 0.85;
+}
+.vv-chip[data-status="saved"] .vv-save {
+  background: #1f6b4b;
+}
+.vv-chip[data-status="duplicate"] .vv-save {
+  background: #eef3f0;
+  color: #2f4b41;
+}
+.vv-chip[data-status="error"] .vv-save {
+  background: #b91c1c;
+  color: #ffffff;
+}
+.vv-close {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #5a6d66;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.vv-close:hover {
+  background: rgba(22, 36, 31, 0.08);
+  color: #16241f;
+}
+`;
+
+function createSvgIcon(pathD: string, size = 12): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", pathD);
+  svg.appendChild(path);
+  return svg;
+}
+
+export function computeChipPosition(
+  rect: SelectionRect,
+  chipSize: { width: number; height: number },
+  viewport: { width: number; height: number },
+): { left: number; top: number } {
+  const width = chipSize.width || 190;
+  const height = chipSize.height || 34;
+
+  const idealLeft = rect.left + rect.width / 2 - width / 2;
+  const maxLeft = Math.max(VIEWPORT_PADDING, viewport.width - width - VIEWPORT_PADDING);
+  const left = Math.min(Math.max(VIEWPORT_PADDING, idealLeft), maxLeft);
+
+  const aboveTop = rect.top - height - CHIP_OFFSET;
+  const belowTop = rect.bottom + CHIP_OFFSET;
+  const fitsAbove = aboveTop >= VIEWPORT_PADDING;
+  const fitsBelow = belowTop + height <= viewport.height - VIEWPORT_PADDING;
+
+  let top = fitsAbove || !fitsBelow ? aboveTop : belowTop;
+  const maxTop = Math.max(VIEWPORT_PADDING, viewport.height - height - VIEWPORT_PADDING);
+  top = Math.min(Math.max(VIEWPORT_PADDING, top), maxTop);
+
+  return { left: Math.round(left), top: Math.round(top) };
+}
+
+export function mountSelectionChip(options: {
+  onSave: SaveCaptureFn;
+  doc?: Document;
+  win?: Window;
+}) {
+  const doc = options.doc ?? document;
+  const win = options.win ?? window;
+
+  const existing = doc.getElementById(HOST_ID);
+  if (existing) existing.remove();
+
+  const host = doc.createElement("div");
+  host.id = HOST_ID;
+
+  // Closed Shadow DOM keeps host page CSS and scripts isolated from the chip.
+  const shadow = host.attachShadow({ mode: "closed" });
+
+  const style = doc.createElement("style");
+  style.textContent = CHIP_STYLES;
+
+  const chip = doc.createElement("div");
+  chip.className = "vv-chip";
+  chip.setAttribute("role", "dialog");
+  chip.setAttribute("aria-label", "Save word to VocaVault");
+  chip.dataset["visible"] = "false";
+  chip.dataset["status"] = "idle";
+
+  const brand = doc.createElement("span");
+  brand.className = "vv-brand";
+  brand.appendChild(
+    createSvgIcon(
+      "M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z",
+      12,
+    ),
+  );
+
+  const wordLabel = doc.createElement("span");
+  wordLabel.className = "vv-word";
+
+  const saveButton = doc.createElement("button");
+  saveButton.type = "button";
+  saveButton.className = "vv-save";
+  saveButton.textContent = "Save";
+
+  const closeButton = doc.createElement("button");
+  closeButton.type = "button";
+  closeButton.className = "vv-close";
+  closeButton.setAttribute("aria-label", "Dismiss VocaVault chip");
+  closeButton.appendChild(createSvgIcon("M18 6 6 18 M6 6l12 12", 12));
+
+  chip.append(brand, wordLabel, saveButton, closeButton);
+  shadow.append(style, chip);
+
+  const mountTarget = doc.body ?? doc.documentElement;
+  if (mountTarget) mountTarget.appendChild(host);
+
+  let currentCapture: SelectionCapture | null = null;
+  let status: ChipStatus = "idle";
+  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearTimers = () => {
+    if (hideTimer !== undefined) {
+      clearTimeout(hideTimer);
+      hideTimer = undefined;
+    }
+    if (selectionTimer !== undefined) {
+      clearTimeout(selectionTimer);
+      selectionTimer = undefined;
+    }
+  };
+
+  const setStatus = (next: ChipStatus, buttonText?: string) => {
+    status = next;
+    chip.dataset["status"] = next;
+    saveButton.disabled = next === "saving" || next === "saved" || next === "duplicate";
+    if (buttonText) {
+      saveButton.textContent = buttonText;
+    } else if (next === "idle") {
+      saveButton.textContent = "Save";
+    } else if (next === "saving") {
+      saveButton.textContent = "Saving…";
+    } else if (next === "saved") {
+      saveButton.textContent = "Saved";
+    } else if (next === "duplicate") {
+      saveButton.textContent = "Already saved";
+    } else {
+      saveButton.textContent = "Couldn't save";
+    }
+  };
+
+  const hide = () => {
+    if (hideTimer !== undefined) {
+      clearTimeout(hideTimer);
+      hideTimer = undefined;
+    }
+    currentCapture = null;
+    chip.dataset["visible"] = "false";
+    setStatus("idle");
+  };
+
+  const positionChip = (rect: SelectionRect) => {
+    const measured = chip.getBoundingClientRect();
+    const { left, top } = computeChipPosition(
+      rect,
+      { width: measured.width, height: measured.height },
+      { width: win.innerWidth, height: win.innerHeight },
+    );
+    chip.style.left = `${left}px`;
+    chip.style.top = `${top}px`;
+  };
+
+  const show = (capture: SelectionCapture) => {
+    if (hideTimer !== undefined) {
+      clearTimeout(hideTimer);
+      hideTimer = undefined;
+    }
+    currentCapture = capture;
+    wordLabel.textContent = capture.word;
+    wordLabel.title = capture.word;
+    setStatus("idle");
+    chip.dataset["visible"] = "true";
+    positionChip(capture.rect);
+  };
+
+  const syncFromSelection = () => {
+    const capture = getSelectionCapture(doc, host);
+    if (!capture) {
+      if (status === "idle") hide();
+      return;
+    }
+    show(capture);
+  };
+
+  const handleSave = async () => {
+    if (!currentCapture || status === "saving") return;
+
+    const payload = {
+      word: currentCapture.word,
+      context: currentCapture.context,
+      ...(currentCapture.sourceUrl ? { sourceUrl: currentCapture.sourceUrl } : {}),
+    };
+
+    setStatus("saving");
+    try {
+      const response = await options.onSave(payload);
+      if (!currentCapture) return;
+
+      if (!response.ok) {
+        setStatus("error", response.error || "Couldn't save");
+        positionChip(currentCapture.rect);
+        hideTimer = setTimeout(hide, 2800);
+        return;
+      }
+
+      setStatus(response.added ? "saved" : "duplicate");
+      positionChip(currentCapture.rect);
+      hideTimer = setTimeout(hide, 1400);
+    } catch {
+      if (!currentCapture) return;
+      setStatus("error", "Couldn't save");
+      positionChip(currentCapture.rect);
+      hideTimer = setTimeout(hide, 2800);
+    }
+  };
+
+  // Keep the page selection intact until the click handler runs.
+  chip.addEventListener("mousedown", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+
+  saveButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void handleSave();
+  });
+
+  closeButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    hide();
+  });
+
+  const onMouseDown = (event: MouseEvent) => {
+    if (event.target === host) return;
+    hide();
+  };
+
+  const onMouseUp = () => {
+    if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(syncFromSelection, 0);
+  };
+
+  const onKeyUp = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      hide();
+      return;
+    }
+    if (event.shiftKey || event.key === "Shift") {
+      if (selectionTimer !== undefined) clearTimeout(selectionTimer);
+      selectionTimer = setTimeout(syncFromSelection, 0);
+    }
+  };
+
+  const onSelectionChange = () => {
+    if (status !== "idle") return;
+    const selection = doc.getSelection();
+    if (!selection || selection.isCollapsed) {
+      hide();
+    }
+  };
+
+  const onViewportChange = () => {
+    if (chip.dataset["visible"] === "true") {
+      hide();
+    }
+  };
+
+  doc.addEventListener("mousedown", onMouseDown);
+  doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("keyup", onKeyUp);
+  doc.addEventListener("selectionchange", onSelectionChange);
+  win.addEventListener("scroll", onViewportChange, { passive: true });
+  win.addEventListener("resize", onViewportChange, { passive: true });
+
+  const destroy = () => {
+    clearTimers();
+    doc.removeEventListener("mousedown", onMouseDown);
+    doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("keyup", onKeyUp);
+    doc.removeEventListener("selectionchange", onSelectionChange);
+    win.removeEventListener("scroll", onViewportChange);
+    win.removeEventListener("resize", onViewportChange);
+    host.remove();
+  };
+
+  return {
+    destroy,
+    hide,
+    syncFromSelection,
+  };
+}

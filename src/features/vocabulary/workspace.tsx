@@ -50,8 +50,9 @@ export function VocabularyWorkspace() {
   const [tooltipOpen, setTooltipOpen] = useState(true);
 
   const words = vault.words;
-  const exportWords: Vocabulary[] = checked.length
-    ? words.filter((word) => checked.includes(word.id))
+  const activeChecked = checked.filter((id) => words.some((word) => word.id === id));
+  const exportWords: Vocabulary[] = activeChecked.length
+    ? words.filter((word) => activeChecked.includes(word.id))
     : words;
 
   const toggleTag = (tag: Priority) =>
@@ -297,7 +298,7 @@ export function VocabularyWorkspace() {
           open={exportOpen}
           onOpenChange={setExportOpen}
           words={exportWords}
-          selectedCount={checked.length}
+          selectedCount={activeChecked.length}
           onDownload={download}
         />
 

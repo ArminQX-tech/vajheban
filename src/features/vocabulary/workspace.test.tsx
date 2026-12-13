@@ -5,6 +5,8 @@ import { STORAGE_KEYS } from "./storage";
 import { sampleWords, type Vocabulary } from "./vocabulary";
 import { VocabularyWorkspace } from "./workspace";
 
+type ChangeListener = (changes: Record<string, unknown>, areaName: string) => void;
+
 type ChromeStub = {
   storage: {
     local: {
@@ -12,14 +14,15 @@ type ChromeStub = {
       set(items: Record<string, unknown>): Promise<void>;
     };
     onChanged: {
-      addListener(): void;
-      removeListener(): void;
+      addListener(listener: ChangeListener): void;
+      removeListener(listener: ChangeListener): void;
     };
   };
 };
 
 function installChromeStorage(initial: Record<string, unknown> = {}) {
   const data = new Map<string, unknown>(Object.entries(initial));
+  const listeners = new Set<ChangeListener>();
 
   const stub: ChromeStub = {
     storage: {
@@ -30,18 +33,29 @@ function installChromeStorage(initial: Record<string, unknown> = {}) {
           return out;
         },
         async set(items) {
-          for (const [key, value] of Object.entries(items)) data.set(key, value);
+          const changes: Record<string, unknown> = {};
+          for (const [key, value] of Object.entries(items)) {
+            changes[key] = { oldValue: data.get(key), newValue: value };
+            data.set(key, value);
+          }
+          for (const listener of listeners) {
+            listener(changes, "local");
+          }
         },
       },
       onChanged: {
-        addListener: () => {},
-        removeListener: () => {},
+        addListener: (listener) => {
+          listeners.add(listener);
+        },
+        removeListener: (listener) => {
+          listeners.delete(listener);
+        },
       },
     },
   };
 
   (globalThis as unknown as { chrome?: ChromeStub }).chrome = stub;
-  return data;
+  return { data, stub };
 }
 
 afterEach(() => {
@@ -52,7 +66,7 @@ afterEach(() => {
 
 describe("Vocabulary workspace", () => {
   it("seeds the sample words once and reports chrome.storage", async () => {
-    const data = installChromeStorage();
+    const { data } = installChromeStorage();
 
     render(<VocabularyWorkspace />);
 
@@ -115,7 +129,7 @@ describe("Vocabulary workspace", () => {
   });
 
   it("renders an empty vault without re-seeding it", async () => {
-    const data = installChromeStorage({
+    const { data } = installChromeStorage({
       [STORAGE_KEYS.words]: [],
       [STORAGE_KEYS.meta]: { seeded: true },
     });
@@ -124,5 +138,84 @@ describe("Vocabulary workspace", () => {
 
     expect(await screen.findByText("No words found")).toBeInTheDocument();
     expect(data.get(STORAGE_KEYS.words)).toEqual([]);
+  });
+
+  it("syncs live changes from chrome.storage.onChanged", async () => {
+    const { stub } = installChromeStorage({
+      [STORAGE_KEYS.words]: [],
+      [STORAGE_KEYS.meta]: { seeded: true },
+    });
+
+    render(<VocabularyWorkspace />);
+    expect(await screen.findByText("No words found")).toBeInTheDocument();
+
+    await stub.storage.local.set({
+      [STORAGE_KEYS.words]: [
+        {
+          ...sampleWords[0]!,
+          id: "live-1",
+          word: "Sonder",
+          translation: "",
+          context: "A sudden moment of sonder.",
+        },
+      ],
+    });
+
+    expect(await screen.findByText("Sonder")).toBeInTheDocument();
+    expect(screen.getByText("Needs translation")).toBeInTheDocument();
+  });
+
+  it("recovers from an initial storage error when clicking Try again", async () => {
+    const { stub } = installChromeStorage();
+    const realGet = stub.storage.local.get;
+    let shouldFail = true;
+    stub.storage.local.get = async (keys) => {
+      if (shouldFail) throw new Error("temporary read failure");
+      return realGet(keys);
+    };
+
+    render(<VocabularyWorkspace />);
+
+    expect(
+      await screen.findByText("Your vault could not be opened on this device."),
+    ).toBeInTheDocument();
+
+    shouldFail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Serendipity")).toBeInTheDocument();
+  });
+
+  it("keeps DetailDialog state fresh after saving without wiping unsaved text on priority click", async () => {
+    installChromeStorage({
+      [STORAGE_KEYS.words]: [
+        {
+          ...sampleWords[0]!,
+          id: "captured-edit",
+          word: "Esprit",
+          translation: "",
+          context: "A touch of esprit.",
+          priority: "normal",
+        },
+      ],
+      [STORAGE_KEYS.meta]: { seeded: true },
+    });
+
+    render(<VocabularyWorkspace />);
+    fireEvent.click(await screen.findByRole("button", { name: "Esprit" }));
+
+    const translationInput = await screen.findByPlaceholderText("ترجمه فارسی");
+    fireEvent.change(translationInput, { target: { value: "ذوق و ظرافت" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "حیاتی" }));
+    expect(translationInput).toHaveValue("ذوق و ظرافت");
+
+    const saveButton = screen.getByRole("button", { name: "Save changes" });
+    expect(saveButton).toBeEnabled();
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+    });
   });
 });

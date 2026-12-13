@@ -12,6 +12,9 @@ export default defineConfig({
   // The library build must not copy the web preview's `public/` (favicon,
   // robots.txt) into the extension output.
   publicDir: false,
+  resolve: {
+    alias: { "@": path.resolve(__dirname, "src") },
+  },
   build: {
     outDir: path.resolve(__dirname, "dist-extension"),
     emptyOutDir: false,
