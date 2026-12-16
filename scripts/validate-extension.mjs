@@ -225,6 +225,70 @@ for (const file of cssFiles) {
   }
 }
 
+// 3b. Self-hosted fonts are wired into the built CSS -----------------------
+// Emitting .woff2 files is not enough: if the @font-face rules were
+// tree-shaken out, the extension silently falls back to system fonts.
+const fontFiles = walk(dist, (file) => file.endsWith(".woff2"));
+if (!fontFiles.length) {
+  fail("no self-hosted .woff2 font bundles were emitted under dist-extension/assets/");
+}
+
+const fontFamilies = new Set();
+const referencedWoff2 = new Set();
+let fontFaceCount = 0;
+
+for (const file of cssFiles) {
+  const css = readFileSync(file, "utf8");
+  const relative = path.relative(dist, file).replace(/\\/g, "/");
+
+  for (const block of css.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
+    fontFaceCount += 1;
+    const body = block[1] ?? "";
+
+    const familyMatch = body.match(/font-family\s*:\s*([^;}]+)/i);
+    if (familyMatch?.[1]) {
+      fontFamilies.add(familyMatch[1].trim().replace(/^["']|["']$/g, ""));
+    }
+
+    const urls = [...body.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)/gi)].map((match) =>
+      String(match[2] ?? "").trim(),
+    );
+    const woff2Urls = urls.filter((url) => /\.woff2(?:[?#].*)?$/i.test(url));
+
+    if (!woff2Urls.length) {
+      fail(`${relative} has an @font-face without a local .woff2 source`);
+      continue;
+    }
+
+    for (const url of woff2Urls) {
+      if (/^(?:https?:)?\/\//i.test(url) || url.startsWith("data:")) {
+        fail(`${relative} @font-face points at a non-local .woff2 source: ${url}`);
+        continue;
+      }
+
+      const asset = path.resolve(path.dirname(file), url.split(/[?#]/)[0]);
+      if (!existsSync(asset) || !statSync(asset).isFile() || statSync(asset).size === 0) {
+        fail(`${relative} @font-face references a missing or empty font asset: ${url}`);
+        continue;
+      }
+
+      referencedWoff2.add(path.relative(dist, asset).replace(/\\/g, "/"));
+    }
+  }
+}
+
+if (!fontFaceCount) {
+  fail("built CSS contains no @font-face rules — self-hosted fonts were dropped");
+}
+if (!referencedWoff2.size) {
+  fail("built CSS does not reference any emitted .woff2 font assets");
+}
+for (const family of ["DM Sans", "Vazirmatn"]) {
+  if (!fontFamilies.has(family)) {
+    fail(`built CSS is missing the self-hosted "${family}" @font-face family`);
+  }
+}
+
 const jsFiles = walk(dist, (file) => file.endsWith(".js"));
 if (!jsFiles.length) fail("no JavaScript bundles were emitted");
 for (const file of jsFiles) {
@@ -319,6 +383,9 @@ for (const relative of [
 ]) {
   fact(`${relative.padEnd(28)} ${formatBytes(sizeOf(relative))}`);
 }
+fact(
+  `self-hosted fonts              ${fontFaceCount} @font-face rules, ${referencedWoff2.size} .woff2 referenced`,
+);
 
 const total = walk(dist, () => true).reduce((sum, file) => sum + statSync(file).size, 0);
 fact(`total dist-extension/ size      ${formatBytes(total)}`);

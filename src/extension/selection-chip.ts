@@ -1,3 +1,5 @@
+import { priorities, type Priority } from "@/features/vocabulary/vocabulary";
+
 import type { SaveSelectionResponse } from "./messages";
 import {
   getSelectionCapture,
@@ -11,6 +13,7 @@ export type SaveCaptureFn = (capture: {
   word: string;
   context: string;
   sourceUrl?: string;
+  priority: Priority;
 }) => Promise<SaveSelectionResponse>;
 
 const HOST_ID = "vocavault-selection-host";
@@ -34,12 +37,12 @@ const CHIP_STYLES = `
 }
 .vv-chip {
   position: fixed;
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
   max-width: min(320px, calc(100vw - 16px));
-  padding: 5px 6px 5px 10px;
-  border-radius: 999px;
+  padding: 8px 8px 8px 10px;
+  border-radius: 16px;
   background: #ffffff;
   color: #16241f;
   border: 1px solid rgba(22, 36, 31, 0.14);
@@ -71,12 +74,80 @@ const CHIP_STYLES = `
   flex-shrink: 0;
 }
 .vv-word {
-  max-width: 136px;
+  flex: 1;
+  min-width: 0;
+  max-width: 190px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
   color: #16241f;
+}
+.vv-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vv-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.vv-priorities {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: #eef3f0;
+}
+.vv-priority {
+  appearance: none;
+  border: 0;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  background: transparent;
+  color: #526b62;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.vv-priority:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: rgba(22, 36, 31, 0.06);
+}
+.vv-priority[aria-pressed="true"] {
+  background: #ffffff;
+  color: #16241f;
+  box-shadow: 0 1px 2px rgba(15, 36, 28, 0.14);
+}
+.vv-priority:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.vv-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #526b62;
+}
+.vv-priority[data-priority="urgent"] .vv-dot {
+  background: #b91c1c;
+}
+.vv-priority[data-priority="medium"] .vv-dot {
+  background: #a16207;
+}
+.vv-priority[data-priority="normal"] .vv-dot {
+  background: #2f6f5c;
 }
 .vv-save {
   appearance: none;
@@ -100,7 +171,8 @@ const CHIP_STYLES = `
   background: #225845;
 }
 .vv-save:focus-visible,
-.vv-close:focus-visible {
+.vv-close:focus-visible,
+.vv-priority:focus-visible {
   outline: 2px solid #2b6e57;
   outline-offset: 2px;
 }
@@ -234,7 +306,54 @@ export function mountSelectionChip(options: {
   closeButton.setAttribute("aria-label", "Dismiss VocaVault chip");
   closeButton.appendChild(createSvgIcon("M18 6 6 18 M6 6l12 12", 12));
 
-  chip.append(brand, wordLabel, saveButton, closeButton);
+  const priorityGroup = doc.createElement("div");
+  priorityGroup.className = "vv-priorities";
+  priorityGroup.setAttribute("role", "group");
+  priorityGroup.setAttribute("aria-label", "Save priority");
+
+  const priorityButtons = new Map<Priority, HTMLButtonElement>();
+  let selectedPriority: Priority = "normal";
+
+  const setPriority = (priority: Priority) => {
+    selectedPriority = priority;
+    for (const [value, button] of priorityButtons) {
+      button.setAttribute("aria-pressed", String(value === priority));
+    }
+  };
+
+  for (const priority of priorities) {
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "vv-priority";
+    button.dataset["priority"] = priority.value;
+    button.setAttribute("aria-pressed", String(priority.value === "normal"));
+    button.setAttribute("aria-label", `${priority.label} (${priority.english})`);
+    button.title = priority.english;
+
+    const dot = doc.createElement("span");
+    dot.className = "vv-dot";
+    const label = doc.createElement("span");
+    label.textContent = priority.label;
+    button.append(dot, label);
+
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      setPriority(priority.value);
+    });
+
+    priorityButtons.set(priority.value, button);
+    priorityGroup.append(button);
+  }
+
+  const main = doc.createElement("div");
+  main.className = "vv-main";
+  const controls = doc.createElement("div");
+  controls.className = "vv-controls";
+
+  main.append(brand, wordLabel, closeButton);
+  controls.append(priorityGroup, saveButton);
+  chip.append(main, controls);
   shadow.append(style, chip);
 
   const mountTarget = doc.body ?? doc.documentElement;
@@ -260,6 +379,10 @@ export function mountSelectionChip(options: {
     status = next;
     chip.dataset["status"] = next;
     saveButton.disabled = next === "saving" || next === "saved" || next === "duplicate";
+    const prioritiesLocked = next === "saving" || next === "saved" || next === "duplicate";
+    for (const button of priorityButtons.values()) {
+      button.disabled = prioritiesLocked;
+    }
     if (buttonText) {
       saveButton.textContent = buttonText;
     } else if (next === "idle") {
@@ -304,6 +427,7 @@ export function mountSelectionChip(options: {
     currentCapture = capture;
     wordLabel.textContent = capture.word;
     wordLabel.title = capture.word;
+    setPriority("normal");
     setStatus("idle");
     chip.dataset["visible"] = "true";
     positionChip(capture.rect);
@@ -315,6 +439,16 @@ export function mountSelectionChip(options: {
       if (status === "idle") hide();
       return;
     }
+
+    // While a save is in flight (or its result is showing), don't re-render the
+    // same capture: show() would reset the priority picker to "normal" and
+    // clobber the saving/saved state.
+    const sameCapture =
+      currentCapture !== null &&
+      capture.word === currentCapture.word &&
+      capture.context === currentCapture.context;
+    if (sameCapture && status !== "idle") return;
+
     show(capture);
   };
 
@@ -325,6 +459,7 @@ export function mountSelectionChip(options: {
       word: currentCapture.word,
       context: currentCapture.context,
       ...(currentCapture.sourceUrl ? { sourceUrl: currentCapture.sourceUrl } : {}),
+      priority: selectedPriority,
     };
 
     setStatus("saving");
@@ -356,6 +491,12 @@ export function mountSelectionChip(options: {
     event.stopPropagation();
   });
 
+  // Clicks inside the chip must not be treated as "selection finished" by the
+  // document-level mouseup handler, which would re-sync and reset the picker.
+  chip.addEventListener("mouseup", (event) => {
+    event.stopPropagation();
+  });
+
   saveButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -373,7 +514,9 @@ export function mountSelectionChip(options: {
     hide();
   };
 
-  const onMouseUp = () => {
+  const onMouseUp = (event: MouseEvent) => {
+    // Shadow DOM events are retargeted to the host; ignore chip interactions.
+    if (event.target === host) return;
     if (selectionTimer !== undefined) clearTimeout(selectionTimer);
     selectionTimer = setTimeout(syncFromSelection, 0);
   };

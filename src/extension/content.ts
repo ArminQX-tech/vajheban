@@ -1,3 +1,5 @@
+import type { Priority } from "@/features/vocabulary/vocabulary";
+
 import {
   isPingMessage,
   MESSAGE_SAVE_SELECTION,
@@ -19,11 +21,13 @@ function sendSaveSelection(payload: {
   word: string;
   context: string;
   sourceUrl?: string;
+  priority: Priority;
 }): Promise<SaveSelectionResponse> {
   return new Promise((resolve) => {
     const message: SaveSelectionMessage = {
       type: MESSAGE_SAVE_SELECTION,
       word: payload.word,
+      priority: payload.priority,
       ...(payload.context ? { context: payload.context } : {}),
       ...(payload.sourceUrl ? { sourceUrl: payload.sourceUrl } : {}),
     };

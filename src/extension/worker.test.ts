@@ -58,6 +58,7 @@ describe("extension worker controller", () => {
     expect(response.word?.translation).toBe("");
     expect(needsTranslation(response.word!)).toBe(true);
     expect(response.word?.sourceUrl).toBe("https://example.com/article");
+    expect(response.word?.priority).toBe("normal");
 
     const words = await store.readWords();
     expect(words.map((w) => w.word)).toEqual(["Ubiquitous", "Serendipity"]);
@@ -144,6 +145,25 @@ describe("extension worker controller", () => {
     const res = sendResponse.mock.calls[0]?.[0];
     expect(res).toMatchObject({ ok: true, added: true });
     expect(res.word.sourceUrl).toBeUndefined();
+  });
+
+  it("stores the priority chosen at save time", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const controller = createWorkerController({ store, action: createMockAction() });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Candor",
+      priority: "urgent",
+    });
+
+    expect(response).toMatchObject({ ok: true, added: true });
+    if (!response.ok) return;
+    expect(response.word?.priority).toBe("urgent");
+    expect((await store.readWords())[0]?.priority).toBe("urgent");
   });
 
   it("saves via context menu clicks and ignores other menu items", async () => {

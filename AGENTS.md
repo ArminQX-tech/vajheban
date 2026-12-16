@@ -60,15 +60,17 @@ use the editor.
 ## Current status & verification baseline
 - Dependencies, test suite, and the TanStack Start build are verified
   (`npx tsc --noEmit`, `npm test`, `npm run build`, `npm run lint`).
-- Steps 1–3 are done: repo hygiene, the storage layer
+- Steps 1–5 are done: repo hygiene, the storage layer
   (`src/features/vocabulary/storage.ts`, `use-vocabulary.ts`), the shared view
-  components under `src/features/vocabulary/components/`, and the static MV3
+  components under `src/features/vocabulary/components/`, the static MV3
   pipeline (`vite.config.extension.ts`, `vite.config.extension-content.ts`,
-  `src/extension/`). `npm run build:extension` emits `dist-extension/` and runs
-  `scripts/validate-extension.mjs`.
-- The content script is registered but only answers a ping; the selection chip
-  is step 4. Loading `dist-extension/` unpacked in Chrome is still the required
-  runtime proof for storage and service-worker changes.
+  `src/extension/`), the closed Shadow DOM selection chip + sentence
+  extraction + worker save pipeline, self-hosted `@fontsource/*` fonts,
+  polished loading/empty states, and release packaging (`npm run package:extension`
+  → `vocavault-v0.1.0.zip`). `npm run build:extension` emits `dist-extension/`
+  and runs `scripts/validate-extension.mjs`.
+- Loading `dist-extension/` unpacked in Chrome remains the required runtime
+  proof for storage, service-worker, and content-script behavior.
 - Approved architecture: dual build. `vite.config.ts` and the TanStack Start
   routes stay untouched for the web preview; `vite.config.extension.ts` emits
   the static SPA + MV3 artifacts into `dist-extension/`.

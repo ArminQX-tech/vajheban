@@ -2,6 +2,16 @@ import { createRoot } from "react-dom/client";
 
 import { PopupApp } from "./PopupApp";
 
+// Import the @fontsource CSS from this entry module (not through an
+// intermediate side-effect-only module) so Vite keeps the @font-face rules in
+// the CSS bundle instead of tree-shaking them away from the .woff2 assets.
+import "@fontsource/dm-sans/400.css";
+import "@fontsource/dm-sans/500.css";
+import "@fontsource/dm-sans/600.css";
+import "@fontsource/dm-sans/700.css";
+import "@fontsource/vazirmatn/400.css";
+import "@fontsource/vazirmatn/500.css";
+import "@fontsource/vazirmatn/600.css";
 import "../styles.css";
 import "./popup.css";
 

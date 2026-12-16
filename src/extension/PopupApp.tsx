@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
+import { Logo } from "@/features/vocabulary/components/logo";
 import { ExtensionPopup } from "@/features/vocabulary/components/popup-view";
 import { SettingsDialog } from "@/features/vocabulary/components/settings-dialog";
 import { downloadVocabularyExport, type ExportFormat } from "@/features/vocabulary/export-download";
@@ -69,6 +70,7 @@ export function PopupApp() {
         />
       ) : vault.status === "error" ? (
         <div className="popup-window popup-state" role="alert">
+          <Logo compact />
           <p>Your vault could not be opened on this device.</p>
           <Button variant="outline" size="sm" onClick={() => void vault.reload()}>
             Try again
@@ -76,6 +78,7 @@ export function PopupApp() {
         </div>
       ) : (
         <div className="popup-window popup-state" role="status">
+          <Logo compact />
           <span>Opening your vault…</span>
         </div>
       )}

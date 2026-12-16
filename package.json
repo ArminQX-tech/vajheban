@@ -1,7 +1,9 @@
 {
   "name": "tanstack_start_ts",
   "private": true,
-  "sideEffects": false,
+  "sideEffects": [
+    "**/*.css"
+  ],
   "type": "module",
   "scripts": {
     "dev": "vite dev",
@@ -13,6 +15,7 @@
     "dev:extension": "vite --config vite.config.extension.ts",
     "icons": "node scripts/make-icons.mjs",
     "validate:extension": "node scripts/validate-extension.mjs",
+    "package:extension": "npm run build:extension && node scripts/package-extension.mjs",
     "build:all": "npm run build && npm run build:extension",
     "preview": "vite preview",
     "lint": "eslint .",
@@ -26,6 +29,8 @@
     "cross-spawn": "7.1.2"
   },
   "dependencies": {
+    "@fontsource/dm-sans": "^5.3.1",
+    "@fontsource/vazirmatn": "^5.3.1",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",

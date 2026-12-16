@@ -408,11 +408,17 @@ export function DashboardView({
             <p>
               {words.length
                 ? "Try another search or clear your filters."
-                : "Your next great word is waiting to be collected."}
+                : "Highlight any word on a webpage or open the capture preview to add your first word."}
             </p>
-            <Button variant="outline" onClick={onResetFilters}>
-              Reset filters
-            </Button>
+            {words.length ? (
+              <Button variant="outline" onClick={onResetFilters}>
+                Reset filters
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={onCapture}>
+                Capture a word
+              </Button>
+            )}
           </div>
         )}
 

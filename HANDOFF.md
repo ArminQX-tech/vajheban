@@ -29,7 +29,7 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   Both builds render the same components; do not fork the UI.
 - Scripts: `dev:extension`, `build:extension` (pages + content + validator),
   `build:extension:pages`, `build:extension:content`, `icons`,
-  `validate:extension`, `build:all`.
+  `validate:extension`, `package:extension`, `build:all`.
 
 ### Storage
 - One adapter interface with three implementations:
@@ -64,7 +64,8 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
 | `.opencode/skills/mv3-builder/SKILL.md` | Build + validate workflow for `dist-extension/`: static checks, Playwright smoke test, manual load-unpacked checklist, failure triage. |
 | `roadmap.md` | Phase checklist (mirrors section 3 below). |
 | `.gitattributes` | `* text=auto eol=lf`; binaries for ico/png/webp/woff2/zip. |
-| `scripts/validate-extension.mjs` | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, icon, content-script-format, or storage-key failures. |
+| `scripts/validate-extension.mjs` | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, font, icon, content-script-format, or storage-key failures. |
+| `scripts/package-extension.mjs` | Deterministic zero-dependency packager writing `vocavault-v<version>.zip` from `dist-extension/`. |
 | `scripts/make-icons.mjs` | Deterministic PNG icon generator (no dependencies). Placeholder art lives in `src/extension/public/icons/`. |
 
 ### Verification commands
@@ -73,6 +74,7 @@ npx tsc --noEmit          # typecheck
 npm test                  # vitest (jsdom)
 npm run build             # TanStack Start web build (.output/)
 npm run build:extension   # dist-extension/ + validator
+npm run package:extension # build:extension + vocavault-v<version>.zip
 npm run dev               # web preview
 npm run dev:extension     # popup/dashboard in a normal tab
 npm run validate:extension # static checks only
@@ -229,8 +231,30 @@ web build green.
       sentence context with badge feedback and updates the popup/dashboard
       showing `Needs translation`.
 
-### Later (not started)
-- Step 5 — self-hosted fonts, loading/empty states, permission review, release zip.
+### Step 5 — Polish, self-hosted fonts, & release packaging — **DONE**
+- [x] Self-hosted fonts (`@fontsource/dm-sans` 400–700 + `@fontsource/vazirmatn`
+      400–600): bundled via `src/extension/fonts.ts` into `main-popup.tsx` and
+      `main-dashboard.tsx` so the extension works offline under MV3 CSP
+      without modifying `vite.config.ts` or the web preview.
+- [x] Loading & empty states: polished `PopupApp.tsx` + `popup.css` loading and
+      error views with `<Logo compact />` and spacing; differentiated empty-vault
+      vs filtered-empty states in `popup-view.tsx` (with `Reset filters`) and
+      `dashboard-view.tsx` (with `Capture a word` when empty vs `Reset filters`
+      when filtered); verified with `src/extension/popup-app.test.tsx`.
+- [x] Permission & static validation review: confirmed `manifest.json` keeps
+      minimal `["storage", "contextMenus"]`, no `host_permissions`, and explicit
+      `script-src 'self'; object-src 'self'` CSP; updated
+      `scripts/validate-extension.mjs` to enforce bundled `.woff2` font assets.
+- [x] Release packaging & docs: added zero-dependency
+      `scripts/package-extension.mjs` and `npm run package:extension` emitting
+      `vocavault-v0.1.0.zip` (49 files, verified with `python -m zipfile -t`);
+      updated `README.md`, `AGENTS.md`, `roadmap.md`, `HANDOFF.md`, and
+      `.opencode/skills/mv3-builder/SKILL.md`.
+- [x] Verify: `npx tsc --noEmit`, `npm test` (48/48 across 8 files),
+      `npm run lint`, `npm run build`, `npm run build:extension`,
+      `npm run validate:extension`, and `npm run package:extension` all green.
+- [ ] **Local-only check:** exercise the popup, dashboard, and selection chip in
+      Chrome from `dist-extension/` (and confirm `vocavault-v0.1.0.zip` uploads/unzips cleanly).
 
 ---
 

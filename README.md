@@ -33,6 +33,7 @@ preview and is not used for packaging.
 npm run build:extension    # → dist-extension/ + static validation
 npm run dev:extension      # popup/dashboard in a normal browser tab
 npm run validate:extension # re-run the static checks only
+npm run package:extension  # build + validate + write vocavault-v<version>.zip
 ```
 
 To load it: open `chrome://extensions`, enable **Developer mode**, choose
@@ -41,12 +42,17 @@ To load it: open `chrome://extensions`, enable **Developer mode**, choose
 - `chrome.storage.local` is the source of truth in the extension. The web
   preview falls back to `localStorage`, and tests use an in-memory adapter, so
   every view shares one storage interface.
-- Permissions: `storage` and `contextMenus`. The content script matches
-  `http://*/*` and `https://*/*` so the selection chip can appear on any page
-  (the chip itself ships in roadmap step 4).
-- Validation: `scripts/validate-extension.mjs` checks the manifest, referenced
-  pages and PNG icons, CSP, inline or remote code, relative asset paths,
-  deterministic entry names, the IIFE content-script format, and the versioned
-  storage keys. Runtime proof still requires loading the folder unpacked in
-  Chrome.
+- Permissions: `storage` and `contextMenus` (no `host_permissions`). The content
+  script matches `http://*/*` and `https://*/*` so the closed Shadow DOM
+  selection chip can capture words and sentence context on any webpage.
+- Fonts: the extension bundles self-hosted `@fontsource/dm-sans` and
+  `@fontsource/vazirmatn` assets under `dist-extension/assets/` so typography
+  works offline under MV3 CSP (`script-src 'self'; object-src 'self'`).
+- Validation & packaging: `scripts/validate-extension.mjs` checks the manifest,
+  referenced pages and PNG icons, CSP, inline or remote code, self-hosted
+  `.woff2` font bundles, relative asset paths, deterministic entry names, the
+  IIFE content-script format, and the versioned storage keys.
+  `scripts/package-extension.mjs` packages `dist-extension/` into
+  `vocavault-v<version>.zip` (ignored by git). Runtime proof still requires
+  loading `dist-extension/` unpacked in Chrome.
 

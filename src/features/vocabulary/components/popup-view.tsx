@@ -163,7 +163,24 @@ export function ExtensionPopup({
           {!visible.length && (
             <div className="empty-state">
               <Search />
-              <h3>No words found</h3>
+              <h3>{vault.words.length ? "No words found" : "Your vault is empty"}</h3>
+              <p>
+                {vault.words.length
+                  ? "Try another search or clear your filters."
+                  : "Highlight any English word on a webpage to save it here."}
+              </p>
+              {vault.words.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onQueryChange("");
+                    onClearTags();
+                  }}
+                >
+                  Reset filters
+                </Button>
+              )}
             </div>
           )}
         </div>
