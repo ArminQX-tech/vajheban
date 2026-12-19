@@ -73,6 +73,7 @@ describe("computeChipPosition", () => {
 describe("selection chip (closed Shadow DOM)", () => {
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     document.body.innerHTML = "";
     window.getSelection()?.removeAllRanges();
   });
@@ -306,6 +307,7 @@ describe("selection chip (closed Shadow DOM)", () => {
 
     const chip = shadow.querySelector(".vv-chip") as HTMLElement;
     expect(chip.dataset["visible"]).toBe("true");
+    expect(chip.dataset["mode"]).toBe("chip");
     expect(shadow.querySelector(".vv-translate")?.textContent).toBe("Translate");
     expect(shadow.querySelector(".vv-save")?.textContent).toBe("Save");
     expect(shadow.querySelector(".vv-copy")?.textContent).toBe("Copy");
@@ -435,6 +437,7 @@ describe("selection chip (closed Shadow DOM)", () => {
     translateBtn.click();
     await vi.waitFor(() => {
       expect(chip.dataset["translate"]).toBe("unavailable");
+      expect(chip.dataset["mode"]).toBe("dictionary");
       expect(result.textContent).toBe("No translation available");
     });
     expect(onTranslate).toHaveBeenCalledTimes(1);
@@ -526,6 +529,140 @@ describe("selection chip (closed Shadow DOM)", () => {
     window.getSelection()?.removeAllRanges();
     document.dispatchEvent(new Event("selectionchange"));
     expect(chip.dataset["visible"]).toBe("false");
+
+    controller.destroy();
+  });
+
+  it("opens a dictionary card after Translate with metadata, context, highlight, and closes cleanly", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    const pause = vi.fn();
+    const createdSrc: string[] = [];
+    class MockAudio {
+      constructor(src: string) {
+        createdSrc.push(src);
+      }
+      play = play;
+      pause = pause;
+    }
+    vi.stubGlobal("Audio", MockAudio);
+
+    const onTranslate = vi.fn().mockResolvedValue({
+      ok: true,
+      translation: "تاب‌آوری",
+      partOfSpeech: "noun",
+      pronunciation: "/rɪˈzɪliəns/",
+      audioUrl: "https://example.com/audio/resilience.mp3",
+    });
+    const onSave = vi.fn().mockResolvedValue({ ok: true, added: true });
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    const translateBtn = shadow.querySelector(".vv-translate") as HTMLButtonElement;
+    translateBtn.click();
+
+    await vi.waitFor(() => {
+      expect(chip.dataset["translate"]).toBe("ready");
+    });
+
+    expect(chip.dataset["mode"]).toBe("dictionary");
+    expect(shadow.querySelector(".vv-word")?.textContent).toBe("resilience");
+
+    const pos = shadow.querySelector(".vv-pos") as HTMLElement;
+    expect(pos.textContent).toBe("noun");
+    expect(pos.dataset["visible"]).toBe("true");
+
+    const pronunciation = shadow.querySelector(".vv-pronunciation") as HTMLElement;
+    expect(pronunciation.textContent).toBe("/rɪˈzɪliəns/");
+    expect(shadow.querySelector(".vv-pronunciation-row")?.getAttribute("data-visible")).toBe(
+      "true",
+    );
+
+    const translation = shadow.querySelector(".vv-result") as HTMLElement;
+    expect(translation.textContent).toBe("تاب‌آوری");
+    expect(translation.dir).toBe("auto");
+    expect(translation.lang).toBe("fa");
+
+    const contextBlock = shadow.querySelector(".vv-context-block") as HTMLElement;
+    expect(contextBlock.dataset["visible"]).toBe("true");
+    expect(shadow.querySelector(".vv-context")?.textContent).toBe(
+      "Her resilience inspired everyone.",
+    );
+
+    const audioBtn = shadow.querySelector(".vv-audio") as HTMLButtonElement;
+    expect(audioBtn).not.toBeNull();
+    expect(audioBtn.getAttribute("aria-label")).toBe("Play pronunciation");
+    audioBtn.click();
+    expect(createdSrc).toEqual(["https://example.com/audio/resilience.mp3"]);
+    expect(play).toHaveBeenCalledTimes(1);
+
+    expect(shadow.querySelector(".vv-priority[data-priority='urgent']")?.textContent).toContain(
+      "حیاتی",
+    );
+    expect(shadow.querySelector(".vv-priority[data-priority='medium']")?.textContent).toContain(
+      "متوسط",
+    );
+    expect(shadow.querySelector(".vv-priority[data-priority='normal']")?.textContent).toContain(
+      "عادی",
+    );
+    expect(shadow.querySelector(".vv-save")?.textContent).toBe("Save");
+    expect(shadow.querySelector(".vv-close")?.getAttribute("aria-label")).toBe("Close");
+
+    const highlightLayer = shadow.querySelector(".vv-highlight-layer") as HTMLElement;
+    expect(highlightLayer.dataset["visible"]).toBe("true");
+    expect(shadow.querySelectorAll(".vv-highlight").length).toBeGreaterThan(0);
+
+    (shadow.querySelector(".vv-close") as HTMLButtonElement).click();
+    expect(chip.dataset["visible"]).toBe("false");
+    expect(chip.dataset["mode"]).toBe("chip");
+    expect(highlightLayer.dataset["visible"]).toBe("false");
+    expect(shadow.querySelectorAll(".vv-highlight")).toHaveLength(0);
+    expect(pause).toHaveBeenCalled();
+
+    // Reopen and close the card with Escape; highlight must be cleaned up too.
+    controller.syncFromSelection();
+    translateBtn.click();
+    await vi.waitFor(() => {
+      expect(chip.dataset["mode"]).toBe("dictionary");
+      expect(chip.dataset["translate"]).toBe("ready");
+    });
+    expect(highlightLayer.dataset["visible"]).toBe("true");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(chip.dataset["visible"]).toBe("false");
+    expect(chip.dataset["mode"]).toBe("chip");
+    expect(highlightLayer.dataset["visible"]).toBe("false");
+    expect(shadow.querySelectorAll(".vv-highlight")).toHaveLength(0);
+
+    controller.destroy();
+  });
+
+  it("omits POS, pronunciation, and audio cleanly when the API has no metadata", async () => {
+    const onTranslate = vi.fn().mockResolvedValue({ ok: true, translation: "تاب‌آوری" });
+    const { controller, shadow } = mountWithShadow({
+      onSave: vi.fn().mockResolvedValue({ ok: true, added: true }),
+      onTranslate,
+    });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+    (shadow.querySelector(".vv-translate") as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(shadow.querySelector(".vv-chip")?.getAttribute("data-translate")).toBe("ready");
+    });
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    expect(chip.dataset["mode"]).toBe("dictionary");
+    const pos = shadow.querySelector(".vv-pos") as HTMLElement;
+    expect(pos.dataset["visible"]).toBe("false");
+    expect(pos.textContent).toBe("");
+    expect(shadow.querySelector(".vv-pronunciation-row")?.getAttribute("data-visible")).toBe(
+      "false",
+    );
+    expect(shadow.querySelector(".vv-audio")).toBeNull();
+    expect(shadow.querySelector(".vv-context-block")?.getAttribute("data-visible")).toBe("true");
 
     controller.destroy();
   });

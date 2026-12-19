@@ -32,7 +32,15 @@ export type SaveSelectionResponse =
   { ok: true; added: boolean; word?: Vocabulary } | { ok: false; error: string };
 
 export type TranslateSelectionResponse =
-  { ok: true; translation: string | null } | { ok: false; error: string };
+  | {
+      ok: true;
+      translation: string | null;
+      /** Optional dictionary metadata when the available translation API supplies it. */
+      partOfSpeech?: string | null;
+      pronunciation?: string | null;
+      audioUrl?: string | null;
+    }
+  | { ok: false; error: string };
 
 export type WorkerResponse = SaveSelectionResponse | TranslateSelectionResponse;
 

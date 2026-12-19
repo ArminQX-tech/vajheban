@@ -10,6 +10,7 @@ import {
 export type ChipStatus = "idle" | "saving" | "saved" | "duplicate" | "error";
 
 type TranslationState = "idle" | "loading" | "ready" | "unavailable";
+type ChipMode = "chip" | "dictionary";
 
 export type SaveCaptureFn = (capture: {
   word: string;
@@ -47,6 +48,25 @@ const CHIP_STYLES = `
   box-sizing: border-box;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
+.vv-highlight-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.vv-highlight-layer[data-visible="false"] {
+  display: none;
+}
+.vv-highlight {
+  position: fixed;
+  border-radius: 3px;
+  background: rgba(47, 111, 92, 0.16);
+  box-shadow: 0 0 0 1px rgba(47, 111, 92, 0.08);
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
 .vv-chip {
   position: fixed;
   display: flex;
@@ -74,6 +94,12 @@ const CHIP_STYLES = `
 .vv-chip[data-visible="false"] {
   display: none;
 }
+.vv-chip[data-mode="dictionary"] {
+  width: min(360px, calc(100vw - 16px));
+  max-width: min(360px, calc(100vw - 16px));
+  padding: 13px 13px 12px;
+  gap: 10px;
+}
 .vv-brand {
   display: inline-flex;
   align-items: center;
@@ -95,16 +121,61 @@ const CHIP_STYLES = `
   font-weight: 600;
   color: #16241f;
 }
+.vv-chip[data-mode="dictionary"] .vv-word {
+  max-width: none;
+  font-size: 18px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .vv-main {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
+.vv-chip[data-mode="dictionary"] .vv-main {
+  align-items: flex-start;
+}
+.vv-pos {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 120px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #e9f3ee;
+  color: #26644f;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vv-pos[data-visible="false"] {
+  display: none;
+}
 .vv-actions {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.vv-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.vv-chip[data-mode="dictionary"] .vv-footer {
+  gap: 10px;
+}
+.vv-chip[data-mode="dictionary"] .vv-actions {
+  order: 2;
+}
+.vv-chip[data-mode="dictionary"] .vv-priorities {
+  order: 1;
 }
 .vv-action {
   appearance: none;
@@ -134,6 +205,16 @@ const CHIP_STYLES = `
   cursor: default;
   opacity: 0.6;
 }
+.vv-chip[data-mode="dictionary"] .vv-translate,
+.vv-chip[data-mode="dictionary"] .vv-copy {
+  display: none;
+}
+.vv-chip[data-mode="dictionary"] .vv-save {
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
 .vv-priorities {
   display: inline-flex;
   align-items: center;
@@ -142,6 +223,10 @@ const CHIP_STYLES = `
   padding: 2px;
   border-radius: 999px;
   background: #eef3f0;
+}
+.vv-chip[data-mode="dictionary"] .vv-priorities {
+  align-self: stretch;
+  justify-content: space-between;
 }
 .vv-priority {
   appearance: none;
@@ -160,6 +245,11 @@ const CHIP_STYLES = `
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
+}
+.vv-chip[data-mode="dictionary"] .vv-priority {
+  flex: 1;
+  justify-content: center;
+  padding: 5px 7px;
 }
 .vv-priority:hover:not(:disabled):not([aria-pressed="true"]) {
   background: rgba(22, 36, 31, 0.06);
@@ -202,7 +292,8 @@ const CHIP_STYLES = `
 }
 .vv-action:focus-visible,
 .vv-close:focus-visible,
-.vv-priority:focus-visible {
+.vv-priority:focus-visible,
+.vv-audio:focus-visible {
   outline: 2px solid #2b6e57;
   outline-offset: 2px;
 }
@@ -228,18 +319,77 @@ const CHIP_STYLES = `
   border-color: #2b6e57;
   color: #26644f;
 }
+.vv-detail {
+  display: none;
+}
+.vv-chip[data-mode="dictionary"] .vv-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.vv-pronunciation-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+}
+.vv-pronunciation-row[data-visible="false"] {
+  display: none;
+}
+.vv-pronunciation {
+  color: #5a6d66;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.vv-pronunciation[data-visible="false"] {
+  display: none;
+}
+.vv-audio {
+  appearance: none;
+  border: 1px solid rgba(22, 36, 31, 0.14);
+  margin: 0;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #f1f5f2;
+  color: #2b6e57;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.vv-audio:hover {
+  background: #e3eee8;
+}
+.vv-translation-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vv-section-label {
+  display: block;
+  color: #5a6d66;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 .vv-result {
   display: none;
-  padding: 6px 8px;
+  padding: 9px 11px;
   border-radius: 10px;
   background: #f1f5f2;
   color: #16241f;
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.55;
   user-select: text;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 96px;
+  max-height: 150px;
   overflow-y: auto;
   text-align: start;
 }
@@ -249,6 +399,29 @@ const CHIP_STYLES = `
 .vv-result[data-tone="muted"] {
   color: #5a6d66;
   font-size: 12px;
+}
+.vv-context-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #f7f9f8;
+  border: 1px solid rgba(22, 36, 31, 0.1);
+  border-left: 3px solid #2b6e57;
+}
+.vv-context-block[data-visible="false"] {
+  display: none;
+}
+.vv-context {
+  margin: 0;
+  color: #3f554d;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: start;
+  user-select: text;
 }
 .vv-close {
   appearance: none;
@@ -363,6 +536,10 @@ export function computeChipPosition(
   return { left: Math.round(left), top: Math.round(top) };
 }
 
+function normalizeMetaText(value: unknown): string {
+  return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+}
+
 export function mountSelectionChip(options: {
   onSave: SaveCaptureFn;
   onTranslate?: TranslateCaptureFn;
@@ -388,6 +565,11 @@ export function mountSelectionChip(options: {
   const style = doc.createElement("style");
   style.textContent = CHIP_STYLES;
 
+  const highlightLayer = doc.createElement("div");
+  highlightLayer.className = "vv-highlight-layer";
+  highlightLayer.setAttribute("aria-hidden", "true");
+  highlightLayer.dataset["visible"] = "false";
+
   const chip = doc.createElement("div");
   chip.className = "vv-chip";
   chip.setAttribute("role", "dialog");
@@ -396,6 +578,7 @@ export function mountSelectionChip(options: {
   chip.dataset["status"] = "idle";
   chip.dataset["translate"] = "idle";
   chip.dataset["copied"] = "false";
+  chip.dataset["mode"] = "chip";
 
   const brand = doc.createElement("span");
   brand.className = "vv-brand";
@@ -408,6 +591,11 @@ export function mountSelectionChip(options: {
 
   const wordLabel = doc.createElement("span");
   wordLabel.className = "vv-word";
+
+  const posEl = doc.createElement("span");
+  posEl.className = "vv-pos";
+  posEl.lang = "en";
+  posEl.dataset["visible"] = "false";
 
   const translateButton = doc.createElement("button");
   translateButton.type = "button";
@@ -427,7 +615,8 @@ export function mountSelectionChip(options: {
   const closeButton = doc.createElement("button");
   closeButton.type = "button";
   closeButton.className = "vv-close";
-  closeButton.setAttribute("aria-label", "Dismiss VocaVault chip");
+  closeButton.setAttribute("aria-label", "Close");
+  closeButton.title = "Close (Esc)";
   closeButton.appendChild(createSvgIcon("M18 6 6 18 M6 6l12 12", 12));
 
   const priorityGroup = doc.createElement("div");
@@ -470,23 +659,61 @@ export function mountSelectionChip(options: {
     priorityGroup.append(button);
   }
 
+  const main = doc.createElement("div");
+  main.className = "vv-main";
+  main.append(brand, wordLabel, posEl, closeButton);
+
+  const pronunciationRow = doc.createElement("div");
+  pronunciationRow.className = "vv-pronunciation-row";
+  pronunciationRow.dataset["visible"] = "false";
+
+  const pronunciationEl = doc.createElement("span");
+  pronunciationEl.className = "vv-pronunciation";
+  pronunciationEl.lang = "en";
+  pronunciationEl.dataset["visible"] = "false";
+  pronunciationRow.append(pronunciationEl);
+
   const resultEl = doc.createElement("div");
-  resultEl.className = "vv-result";
+  resultEl.className = "vv-result vv-translation";
   resultEl.setAttribute("role", "status");
   resultEl.setAttribute("aria-live", "polite");
   resultEl.dir = "auto";
+  resultEl.lang = "fa";
   resultEl.dataset["visible"] = "false";
   resultEl.dataset["tone"] = "translation";
 
-  const main = doc.createElement("div");
-  main.className = "vv-main";
+  const translationSection = doc.createElement("div");
+  translationSection.className = "vv-translation-section";
+  const translationLabel = doc.createElement("span");
+  translationLabel.className = "vv-section-label";
+  translationLabel.textContent = "Translation";
+  translationSection.append(translationLabel, resultEl);
+
+  const contextBlock = doc.createElement("div");
+  contextBlock.className = "vv-context-block";
+  contextBlock.dataset["visible"] = "false";
+  const contextLabel = doc.createElement("span");
+  contextLabel.className = "vv-section-label";
+  contextLabel.textContent = "Context";
+  const contextEl = doc.createElement("p");
+  contextEl.className = "vv-context";
+  contextEl.dir = "auto";
+  contextBlock.append(contextLabel, contextEl);
+
+  const detail = doc.createElement("div");
+  detail.className = "vv-detail";
+  detail.append(pronunciationRow, translationSection, contextBlock);
+
   const actions = doc.createElement("div");
   actions.className = "vv-actions";
-
-  main.append(brand, wordLabel, closeButton);
   actions.append(translateButton, saveButton, copyButton);
-  chip.append(main, actions, priorityGroup, resultEl);
-  shadow.append(style, chip);
+
+  const footer = doc.createElement("div");
+  footer.className = "vv-footer";
+  footer.append(actions, priorityGroup);
+
+  chip.append(main, detail, footer);
+  shadow.append(style, highlightLayer, chip);
 
   const mountTarget = doc.body ?? doc.documentElement;
   if (mountTarget) mountTarget.appendChild(host);
@@ -496,6 +723,11 @@ export function mountSelectionChip(options: {
   let translationState: TranslationState = "idle";
   let translationText: string | null = null;
   let translationPromise: Promise<void> | null = null;
+  let partOfSpeech = "";
+  let pronunciation = "";
+  let audioUrl = "";
+  let audioButton: HTMLButtonElement | null = null;
+  let audioElement: HTMLAudioElement | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -514,6 +746,78 @@ export function mountSelectionChip(options: {
       clearTimeout(copyTimer);
       copyTimer = undefined;
     }
+  };
+
+  const clearAudio = () => {
+    if (audioElement) {
+      try {
+        audioElement.pause();
+      } catch {
+        // Ignore audio cleanup failures from a closed page.
+      }
+      audioElement = null;
+    }
+    if (audioButton) {
+      audioButton.remove();
+      audioButton = null;
+    }
+  };
+
+  const clearActiveHighlight = () => {
+    highlightLayer.replaceChildren();
+    highlightLayer.dataset["visible"] = "false";
+  };
+
+  const showActiveHighlight = (capture: SelectionCapture) => {
+    highlightLayer.replaceChildren();
+    const rects: SelectionRect[] = [];
+
+    const selection = doc.getSelection();
+    if (selection && !selection.isCollapsed && selection.rangeCount > 0) {
+      try {
+        const range = selection.getRangeAt(0);
+        const clientRects =
+          typeof range.getClientRects === "function" ? range.getClientRects() : [];
+        for (let index = 0; index < clientRects.length; index += 1) {
+          const rect = clientRects[index];
+          if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+          rects.push({
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+          });
+        }
+      } catch {
+        // Fall back to the captured selection rect below.
+      }
+    }
+
+    if (!rects.length && capture.rect.width > 0 && capture.rect.height > 0) {
+      rects.push(capture.rect);
+    }
+
+    for (const rect of rects) {
+      const marker = doc.createElement("span");
+      marker.className = "vv-highlight";
+      marker.style.left = `${rect.left}px`;
+      marker.style.top = `${rect.top}px`;
+      marker.style.width = `${rect.width}px`;
+      marker.style.height = `${rect.height}px`;
+      highlightLayer.appendChild(marker);
+    }
+    highlightLayer.dataset["visible"] = String(rects.length > 0);
+  };
+
+  const setMode = (mode: ChipMode) => {
+    chip.dataset["mode"] = mode;
+    chip.setAttribute(
+      "aria-label",
+      mode === "dictionary" ? "VocaVault word details" : "VocaVault selection actions",
+    );
+    if (mode === "chip") clearActiveHighlight();
   };
 
   const syncActionButtons = () => {
@@ -553,14 +857,97 @@ export function mountSelectionChip(options: {
     resultEl.dataset["tone"] = tone;
   };
 
+  const sanitizeAudioUrl = (value: string): string | null => {
+    if (!value) return null;
+    try {
+      const base = win.location?.href || undefined;
+      const parsed = base ? new URL(value, base) : new URL(value);
+      if (
+        parsed.protocol === "http:" ||
+        parsed.protocol === "https:" ||
+        parsed.protocol === "chrome-extension:"
+      ) {
+        return parsed.href;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  };
+
+  const renderDictionaryMeta = () => {
+    const pos = normalizeMetaText(partOfSpeech);
+    posEl.textContent = pos;
+    posEl.dataset["visible"] = String(Boolean(pos));
+
+    const ipa = normalizeMetaText(pronunciation);
+    pronunciationEl.textContent = ipa;
+    pronunciationEl.dataset["visible"] = String(Boolean(ipa));
+
+    clearAudio();
+    const url = sanitizeAudioUrl(normalizeMetaText(audioUrl));
+    const AudioCtor = (win as Window & { Audio?: typeof Audio }).Audio;
+    if (url && typeof AudioCtor === "function") {
+      const button = doc.createElement("button");
+      button.type = "button";
+      button.className = "vv-audio";
+      button.setAttribute("aria-label", "Play pronunciation");
+      button.title = "Play pronunciation";
+      button.appendChild(
+        createSvgIcon(
+          "M11 5 6 9H2v6h4l5 4V5z M15.54 8.46a5 5 0 0 1 0 7.07 M18.3 5.7a8.5 8.5 0 0 1 0 12.6",
+          13,
+        ),
+      );
+      button.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          if (audioElement) {
+            audioElement.pause();
+            audioElement = null;
+          }
+          const nextAudio = new AudioCtor(url);
+          audioElement = nextAudio;
+          void Promise.resolve(nextAudio.play()).catch(() => {});
+        } catch {
+          // Ignore playback failures; the button is best-effort.
+        }
+      });
+      audioButton = button;
+      pronunciationRow.appendChild(button);
+    }
+    pronunciationRow.dataset["visible"] = String(Boolean(ipa) || audioButton !== null);
+  };
+
+  const applyDictionaryMetadata = (response: TranslateSelectionResponse | null) => {
+    if (response && response.ok) {
+      partOfSpeech = normalizeMetaText(response.partOfSpeech);
+      pronunciation = normalizeMetaText(response.pronunciation);
+      audioUrl = normalizeMetaText(response.audioUrl);
+    } else {
+      partOfSpeech = "";
+      pronunciation = "";
+      audioUrl = "";
+    }
+    renderDictionaryMeta();
+  };
+
   const resetTransientState = () => {
     translationState = "idle";
     translationText = null;
     translationPromise = null;
+    partOfSpeech = "";
+    pronunciation = "";
+    audioUrl = "";
     chip.dataset["translate"] = "idle";
     chip.dataset["copied"] = "false";
     copyButton.textContent = "Copy";
+    contextEl.textContent = "";
+    contextBlock.dataset["visible"] = "false";
     setResult("", "translation");
+    renderDictionaryMeta();
+    setMode("chip");
   };
 
   const hide = () => {
@@ -634,6 +1021,11 @@ export function mountSelectionChip(options: {
     translationState = "loading";
     translationText = null;
     chip.dataset["translate"] = "loading";
+    setMode("dictionary");
+    contextEl.textContent = capture.context;
+    contextBlock.dataset["visible"] = String(Boolean(capture.context.trim()));
+    applyDictionaryMetadata(null);
+    showActiveHighlight(capture);
     syncActionButtons();
     setResult("Translating…", "muted");
     positionChip(capture.rect);
@@ -652,6 +1044,7 @@ export function mountSelectionChip(options: {
 
       if (destroyed || currentCapture !== capture) return;
 
+      applyDictionaryMetadata(response);
       if (response.ok && response.translation && response.translation.trim()) {
         translationText = response.translation.trim();
         translationState = "ready";
@@ -796,6 +1189,12 @@ export function mountSelectionChip(options: {
     selectionTimer = setTimeout(syncFromSelection, 0);
   };
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === "Escape") {
+      hide();
+    }
+  };
+
   const onKeyUp = (event: KeyboardEvent) => {
     if (event.key === "Escape") {
       hide();
@@ -823,6 +1222,7 @@ export function mountSelectionChip(options: {
 
   doc.addEventListener("mousedown", onMouseDown);
   doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("keydown", onKeyDown);
   doc.addEventListener("keyup", onKeyUp);
   doc.addEventListener("selectionchange", onSelectionChange);
   win.addEventListener("scroll", onViewportChange, { passive: true });
@@ -831,8 +1231,11 @@ export function mountSelectionChip(options: {
   const destroy = () => {
     destroyed = true;
     clearTimers();
+    clearAudio();
+    clearActiveHighlight();
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("mouseup", onMouseUp);
+    doc.removeEventListener("keydown", onKeyDown);
     doc.removeEventListener("keyup", onKeyUp);
     doc.removeEventListener("selectionchange", onSelectionChange);
     win.removeEventListener("scroll", onViewportChange);

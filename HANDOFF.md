@@ -281,16 +281,20 @@ web build green.
       origin pattern.
 - [x] Selection chip actions (no auto-translation on selection): the popover
       shows **Translate** / **Save** / **Copy**. Translate explicitly requests a
-      translation (`MESSAGE_TRANSLATE_SELECTION`) and renders it inline without
-      saving; Save forwards that translation so the worker stores it without a
-      second provider request; Copy writes the selection to the clipboard with a
-      brief "Copied" label. Escape, outside clicks, and clearing the selection
+      translation (`MESSAGE_TRANSLATE_SELECTION`) and transitions the floating
+      UI into a structured dictionary card with the word, optional POS/IA and
+      audio metadata (omitted when unavailable), Persian translation
+      (`dir="auto"`, `lang="fa"`), framed context sentence, priority choices,
+      Save/Saved, and × / Close / Esc. A subtle in-shadow highlight marks the
+      active word while the card is open and is cleaned up on close. Save
+      forwards that translation so the worker stores it without a second
+      provider request; Copy writes the selection to the clipboard with a brief
+      "Copied" label. Escape, outside clicks, and clearing the selection
       dismiss the chip.
-- [x] Tests: cache keys/hits/misses/LRU/quota retry, multiple custom entries,
-      blank-entry skipping, fallback progression/timeouts, prompt shape, response
-      cleaning, cache integration, worker saves with and without translation,
-      chip action flow (no auto-translate, inline translation reuse, copy
-      feedback, dismissal), and worker translate messages.
+- [x] Tests: 111/111 across 13 files — includes dictionary-card transition,
+      optional metadata/audio omission, highlight cleanup on close/Escape,
+      translation chain/cache, worker save/translate flows, extension toggle
+      gating, and export behavior.
 - [x] Verify: `npx tsc --noEmit`, `npm test` (82/82 across 10 files),
       `npm run lint`, `npm run build:extension`.
 

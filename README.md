@@ -55,10 +55,15 @@ To load it: open `chrome://extensions`, enable **Developer mode**, choose
   200-char context in the key). If every provider fails or the browser is offline,
   the word still saves and shows the existing "Needs translation" state.
 - Selection chip: selecting text only shows a compact Translate / Save / Copy
-  popover — never an automatic translation. Translate fetches and shows the
-  meaning inline, Save reuses that result when present, and Copy writes the
-  selection with a brief "Copied" label. Escape, an outside click, or clearing
-  the selection dismisses it.
+  popover — never an automatic translation. Translate transitions into a
+  dictionary-style card anchored near the selection with the word, part of
+  speech and pronunciation/audio when supplied by the translation API (omitted
+  otherwise), the Persian translation (`dir="auto"`, `lang="fa"`), the sentence
+  context in a framed block, priority choices, Save/Saved, and × / Close / Esc.
+  While the card is open the active selection gets a subtle in-shadow highlight
+  that is removed on close. Styles stay inside a closed Shadow DOM so host page
+  CSS cannot break the layout. Save reuses a fetched translation when present,
+  and Copy writes the selection with a brief "Copied" label.
 - Exports: the shared Export Center (dashboard and popup) lets you choose
   formats (CSV, TSV, PDF, JSON) and exactly which words to include, with
   priority/translation-status filters, checkboxes, Select all (filtered) /
