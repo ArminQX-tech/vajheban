@@ -116,6 +116,10 @@ export function ExportDialog({
     ]);
   };
 
+  const allWordsSelected = words.length > 0 && words.every((word) => selectedSet.has(word.id));
+
+  const selectAllWords = () => setSelectedIds(words.map((word) => word.id));
+
   const clearSelection = () => setSelectedIds([]);
 
   const toggleFormat = (format: ExportFormat) => {
@@ -124,11 +128,29 @@ export function ExportDialog({
     );
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!selectedWords.length || !formats.length) return;
-    downloadVocabularyExports(selectedWords, formats);
     const count = selectedWords.length;
     const noun = count === 1 ? "word" : "words";
+
+    let pdfResult: { ok: boolean; error?: string } | undefined;
+    try {
+      const result = await downloadVocabularyExports(selectedWords, formats);
+      pdfResult = result?.pdf;
+    } catch {
+      toast.error(
+        formats.includes("pdf")
+          ? "Couldn't open the PDF print dialog. Please try again."
+          : "Export failed. Please try again.",
+      );
+      return;
+    }
+
+    if (formats.includes("pdf") && pdfResult && !pdfResult.ok) {
+      toast.error(pdfResult.error ?? "Couldn't open the PDF print dialog. Please try again.");
+      return;
+    }
+
     if (formats.length === 1 && formats[0] === "pdf") {
       toast.success(`Opening print dialog for ${count} ${noun}`);
     } else if (formats.includes("pdf")) {
@@ -240,6 +262,15 @@ export function ExportDialog({
                 disabled={!filteredWords.length || allFilteredSelected}
               >
                 Select all{filteredWords.length ? ` (${filteredWords.length})` : ""}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={selectAllWords}
+                disabled={!words.length || allWordsSelected}
+              >
+                Select all words
               </Button>
               <Button
                 type="button"

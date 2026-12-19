@@ -9,6 +9,7 @@ import { filterWords, needsTranslation, priorities, type Priority } from "../voc
 import { toLocalDateString } from "../storage";
 import type { VocabularyVault } from "../use-vocabulary";
 import { ExportDialog } from "./export-dialog";
+import { ExtensionToggle } from "./extension-toggle";
 import { IconButton } from "./icon-button";
 import { Logo } from "./logo";
 import { PriorityBadge } from "./priority-badge";
@@ -60,9 +61,15 @@ export function ExtensionPopup({
       <div className="popup-window">
         <div className="popup-header">
           <Logo compact />
-          <IconButton label="Quick settings" onClick={onOpenSettings}>
-            <Settings2 />
-          </IconButton>
+          <div className="popup-header-actions">
+            <IconButton label="Quick settings" onClick={onOpenSettings}>
+              <Settings2 />
+            </IconButton>
+            <ExtensionToggle
+              enabled={vault.settings.extensionEnabled}
+              onToggle={(enabled) => void vault.setExtensionEnabled(enabled)}
+            />
+          </div>
         </div>
         <div className="popup-today">
           <span>

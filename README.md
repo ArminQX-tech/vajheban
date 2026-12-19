@@ -61,13 +61,19 @@ To load it: open `chrome://extensions`, enable **Developer mode**, choose
   the selection dismisses it.
 - Exports: the shared Export Center (dashboard and popup) lets you choose
   formats (CSV, TSV, PDF, JSON) and exactly which words to include, with
-  priority/translation-status filters, checkboxes, Select all/Clear, and an
-  always-visible selected count. Nothing is exported until words are selected.
-  Every format uses the same columns: Word, Translation, Context Sentence, Part
-  of Speech, Priority, Status, Source URL, Created At. CSV is RFC 4180 quoted
-  with a UTF-8 BOM; TSV escapes tabs/newlines; JSON is an array of objects with
-  the same fields; PDF opens a print-ready table (borders, fixed widths,
-  wrapping, repeating header, RTL/LTR) so you can save it as PDF.
+  priority/translation-status filters, checkboxes, Select all (filtered) /
+  Select all words / Clear, and an always-visible selected count. Nothing is
+  exported until words are selected. Every format uses the same columns: Word,
+  Translation, Context Sentence, Part of Speech, Priority, Status, Source URL,
+  Created At. CSV is RFC 4180 quoted with a UTF-8 BOM; TSV escapes
+  tabs/newlines; JSON is an array of objects with the same fields; PDF opens a
+  print-ready table (borders, fixed widths, wrapping, repeating header,
+  RTL/LTR) in a dedicated print view/tab so you can save it as PDF.
+- Extension power toggle: a compact pill switch at the far right of the popup
+  and dashboard headers persists `extensionEnabled` in `chrome.storage.local`.
+  Turning it off hides the page selection chip and pauses context-menu/worker
+  capture without locking the popup or dashboard. Browser-level disable stays
+  in `chrome://extensions`.
 - Fonts: the extension bundles self-hosted `@fontsource/dm-sans` and
   `@fontsource/vazirmatn` assets under `dist-extension/assets/` so typography
   works offline under MV3 CSP (`script-src 'self'; object-src 'self'`).

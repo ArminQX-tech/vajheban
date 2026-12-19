@@ -1,3 +1,4 @@
+import { parseSettings, STORAGE_KEYS } from "@/features/vocabulary/storage";
 import type { Priority } from "@/features/vocabulary/vocabulary";
 
 import {
@@ -88,8 +89,43 @@ if (!window.__vocavaultContentReady) {
     sendResponse({ ok: true, version: VERSION } satisfies PingResponse);
   });
 
-  mountSelectionChip({
-    onSave: sendSaveSelection,
-    onTranslate: sendTranslateSelection,
-  });
+  let chip: ReturnType<typeof mountSelectionChip> | null = null;
+
+  const applyExtensionEnabled = (enabled: boolean) => {
+    if (enabled) {
+      if (!chip) {
+        chip = mountSelectionChip({
+          onSave: sendSaveSelection,
+          onTranslate: sendTranslateSelection,
+        });
+      }
+      return;
+    }
+    if (chip) {
+      chip.destroy();
+      chip = null;
+    }
+  };
+
+  const readEnabled = (value: unknown) => parseSettings(value).extensionEnabled;
+
+  try {
+    const storage = chrome.storage?.local;
+    if (storage) {
+      void storage
+        .get([STORAGE_KEYS.settings])
+        .then((data) => applyExtensionEnabled(readEnabled(data[STORAGE_KEYS.settings])))
+        .catch(() => applyExtensionEnabled(true));
+
+      chrome.storage?.onChanged?.addListener((changes, areaName) => {
+        if (areaName !== "local" || !(STORAGE_KEYS.settings in changes)) return;
+        const change = changes[STORAGE_KEYS.settings] as { newValue?: unknown } | undefined;
+        applyExtensionEnabled(readEnabled(change?.newValue));
+      });
+    } else {
+      applyExtensionEnabled(true);
+    }
+  } catch {
+    applyExtensionEnabled(true);
+  }
 }

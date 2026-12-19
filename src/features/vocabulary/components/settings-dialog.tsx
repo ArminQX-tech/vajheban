@@ -55,7 +55,14 @@ export function SettingsDialog({
           </span>
           <span className="priority-badge priority-normal">English → فارسی</span>
         </div>
-        <p className="settings-note">{storageNote(storageKind)}</p>
+        <p className="settings-note">
+          {storageNote(storageKind)}
+          {storageKind === "chrome" && (
+            <span className="settings-browser-note">
+              Browser-level disable lives in <code>chrome://extensions</code>.
+            </span>
+          )}
+        </p>
         <Button onClick={() => onOpenChange(false)}>
           Done
           <Check />

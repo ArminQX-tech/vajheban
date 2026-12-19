@@ -19,6 +19,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { DashboardView } from "./components/dashboard-view";
 import { ExportDialog } from "./components/export-dialog";
+import { ExtensionToggle } from "./components/extension-toggle";
 import { Logo } from "./components/logo";
 import { PopupView } from "./components/popup-view";
 import { SelectionPreview } from "./components/selection-preview";
@@ -190,6 +191,11 @@ export function VocabularyWorkspace() {
                 {storageLabel(vault.storageKind, vault.status)}
               </span>
               <div className="avatar small">A</div>
+              <ExtensionToggle
+                enabled={vault.settings.extensionEnabled}
+                onToggle={(enabled) => void vault.setExtensionEnabled(enabled)}
+                disabled={vault.status !== "ready"}
+              />
             </div>
           </header>
 

@@ -202,7 +202,7 @@ if (typeof csp !== "string") {
   }
 }
 
-const htmlFiles = ["popup.html", "index.html"];
+const htmlFiles = ["popup.html", "index.html", "print.html"];
 for (const relative of htmlFiles) {
   const file = requireFile(relative);
   if (!file) continue;
@@ -339,6 +339,7 @@ for (const relative of [
   "manifest.json",
   "popup.html",
   "index.html",
+  "print.html",
   "background.js",
   "content.js",
 ]) {
@@ -349,6 +350,7 @@ const allowedRootEntries = new Set([
   "manifest.json",
   "popup.html",
   "index.html",
+  "print.html",
   "background.js",
   "content.js",
   "assets",
@@ -374,7 +376,7 @@ for (const key of REQUIRED_KEYS) {
   if (!storageKeys.has(key)) fail(`versioned storage key ${key} is missing from the bundles`);
 }
 for (const key of storageKeys) {
-  if (!/^vocavault\.(?:words|settings|meta)\.v\d+$/.test(key)) {
+  if (!/^vocavault\.(?:words|settings|meta|print)\.v\d+$/.test(key)) {
     fail(`unversioned or unknown storage key "${key}"`);
   }
 }
@@ -392,6 +394,7 @@ for (const relative of [
   "manifest.json",
   "popup.html",
   "index.html",
+  "print.html",
   "background.js",
   "content.js",
   ...cssFiles.map((file) => path.relative(dist, file).replace(/\\/g, "/")),

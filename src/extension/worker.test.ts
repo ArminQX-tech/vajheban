@@ -331,6 +331,27 @@ describe("extension worker controller", () => {
     });
   });
 
+  it("ignores page selection actions while the extension is turned off", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({
+        [STORAGE_KEYS.meta]: { seeded: true },
+        [STORAGE_KEYS.settings]: { audioEnabled: true, extensionEnabled: false },
+      }),
+      { seed: [] },
+    );
+    const action = createMockAction();
+    const controller = createWorkerController({ store, action });
+
+    await expect(
+      controller.saveSelection({ type: MESSAGE_SAVE_SELECTION, word: "Candor" }),
+    ).resolves.toEqual({ ok: false, error: "VocaVault is turned off." });
+    await expect(
+      controller.translateSelection({ type: MESSAGE_TRANSLATE_SELECTION, word: "Candor" }),
+    ).resolves.toEqual({ ok: false, error: "VocaVault is turned off." });
+    expect(await store.readWords()).toEqual([]);
+    expect(action.setBadgeText).not.toHaveBeenCalled();
+  });
+
   it("saves via context menu clicks and ignores other menu items", async () => {
     const store = createVocabularyStore(
       createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),

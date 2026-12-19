@@ -111,6 +111,14 @@ export function createWorkerController(deps: {
     }
   };
 
+  const isExtensionEnabled = async (): Promise<boolean> => {
+    try {
+      return (await store.readSettings()).extensionEnabled;
+    } catch {
+      return true;
+    }
+  };
+
   const resolveTranslation = async (word: string, context?: string): Promise<string> => {
     if (!translator) return "";
     try {
@@ -129,6 +137,9 @@ export function createWorkerController(deps: {
     if (!normalizedWord) {
       return { ok: false, error: "The selection is empty." };
     }
+    if (!(await isExtensionEnabled())) {
+      return { ok: false, error: "VocaVault is turned off." };
+    }
 
     const context = sanitizeContext(input.context);
     const translation = await resolveTranslation(normalizedWord, context);
@@ -140,6 +151,9 @@ export function createWorkerController(deps: {
     if (!normalizedWord) {
       flashBadge("error");
       return { ok: false, error: "The selection is empty." };
+    }
+    if (!(await isExtensionEnabled())) {
+      return { ok: false, error: "VocaVault is turned off." };
     }
 
     const context = sanitizeContext(input.context);

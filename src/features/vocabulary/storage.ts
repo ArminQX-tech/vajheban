@@ -8,14 +8,19 @@ export const STORAGE_KEYS = {
   words: "vocavault.words.v1",
   settings: "vocavault.settings.v1",
   meta: "vocavault.meta.v1",
+  /** Ephemeral handoff payload for the extension print tab (not vault data). */
+  print: "vocavault.print.v1",
 } as const;
 
 export type Settings = {
   audioEnabled: boolean;
+  /** When false the content script hides its selection chip and ignores page actions. */
+  extensionEnabled: boolean;
 };
 
 export const defaultSettings: Settings = {
   audioEnabled: true,
+  extensionEnabled: true,
 };
 
 /** Minimal async key/value area shared by chrome.storage.local and localStorage. */
@@ -241,7 +246,7 @@ function parseWords(value: unknown): Vocabulary[] {
   return out;
 }
 
-function parseSettings(value: unknown): Settings {
+export function parseSettings(value: unknown): Settings {
   if (typeof value !== "object" || value === null) return { ...defaultSettings };
   const candidate = value as Record<string, unknown>;
   return {
@@ -249,6 +254,10 @@ function parseSettings(value: unknown): Settings {
       typeof candidate["audioEnabled"] === "boolean"
         ? candidate["audioEnabled"]
         : defaultSettings.audioEnabled,
+    extensionEnabled:
+      typeof candidate["extensionEnabled"] === "boolean"
+        ? candidate["extensionEnabled"]
+        : defaultSettings.extensionEnabled,
   };
 }
 

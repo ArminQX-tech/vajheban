@@ -1,4 +1,9 @@
-import { createVocabularyStore, resolveStorageArea } from "@/features/vocabulary/storage";
+import {
+  createVocabularyStore,
+  parseSettings,
+  resolveStorageArea,
+  STORAGE_KEYS,
+} from "@/features/vocabulary/storage";
 
 import { createTranslator } from "./translation";
 import { createWorkerController } from "./worker";
@@ -29,6 +34,17 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.contextMenus.onClicked.addListener((info) => {
   void controller.handleContextMenuClick(info);
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local") return;
+  const settingsChange = changes[STORAGE_KEYS.settings];
+  if (!settingsChange) return;
+  if (parseSettings(settingsChange.newValue).extensionEnabled) {
+    controller.registerContextMenu();
+  } else {
+    chrome.contextMenus.removeAll(() => {});
+  }
 });
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {

@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { downloadVocabularyExports } = vi.hoisted(() => ({
@@ -104,6 +105,41 @@ describe("ExportDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download 1 word" }));
     expect(downloadVocabularyExports).toHaveBeenCalledWith([sampleWords[0]], ["pdf", "json"]);
   }, 15_000);
+
+  it("selects every saved word with Select all words even while filtered", () => {
+    renderDialog();
+
+    fireEvent.change(screen.getByLabelText("Filter by priority"), { target: { value: "urgent" } });
+    expect(screen.queryByText("Serendipity")).not.toBeInTheDocument();
+
+    const selectAllWords = screen.getByRole("button", { name: "Select all words" });
+    expect(selectAllWords).toBeEnabled();
+    fireEvent.click(selectAllWords);
+
+    expect(screen.getByText(`${words.length} words selected`)).toBeInTheDocument();
+    expect(selectAllWords).toBeDisabled();
+    expect(screen.getByRole("button", { name: `Download ${words.length} words` })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: `Download ${words.length} words` }));
+    expect(downloadVocabularyExports).toHaveBeenCalledWith(words, ["csv"]);
+  });
+
+  it("surfaces an explicit error toast when the PDF print view is blocked", async () => {
+    const errorSpy = vi.spyOn(toast, "error").mockImplementation(() => "");
+    downloadVocabularyExports.mockResolvedValue({
+      pdf: { ok: false, error: "Couldn't open the PDF print tab." },
+    });
+    renderDialog(["1"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /^CSV/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^PDF/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Download 1 word" }));
+
+    await waitFor(() => {
+      expect(errorSpy).toHaveBeenCalledWith("Couldn't open the PDF print tab.");
+    });
+    errorSpy.mockRestore();
+  });
 
   it("disables download when no format is selected", () => {
     renderDialog(["1"]);

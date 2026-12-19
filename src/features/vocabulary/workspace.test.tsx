@@ -241,4 +241,33 @@ describe("Vocabulary workspace", () => {
     expect(await screen.findByText("1 word selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download 1 word" })).toBeEnabled();
   });
+
+  it("toggles the extension from the header and persists the disabled state", async () => {
+    const { data } = installChromeStorage();
+
+    const first = render(<VocabularyWorkspace />);
+    const toggle = await screen.findByRole("switch", { name: "خاموش کردن افزونه" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+
+    const offToggle = await screen.findByRole("switch", { name: "روشن کردن افزونه" });
+    expect(offToggle).toHaveAttribute("aria-checked", "false");
+    await waitFor(() => {
+      expect(data.get(STORAGE_KEYS.settings)).toMatchObject({
+        audioEnabled: true,
+        extensionEnabled: false,
+      });
+    });
+
+    first.unmount();
+    render(<VocabularyWorkspace />);
+    expect(await screen.findByRole("switch", { name: "روشن کردن افزونه" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(await screen.findByText(/chrome:\/\/extensions/)).toBeInTheDocument();
+  });
 });

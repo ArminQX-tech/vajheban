@@ -122,13 +122,16 @@ describe("vocabulary storage", () => {
     const area = createMemoryArea();
     const store = createVocabularyStore(area, { now: fixedNow });
 
-    expect(await store.readSettings()).toEqual({ audioEnabled: true });
+    expect(await store.readSettings()).toEqual({ audioEnabled: true, extensionEnabled: true });
 
-    await store.writeSettings({ audioEnabled: false });
-    expect(await store.readSettings()).toEqual({ audioEnabled: false });
+    await store.writeSettings({ audioEnabled: false, extensionEnabled: false });
+    expect(await store.readSettings()).toEqual({ audioEnabled: false, extensionEnabled: false });
 
-    await area.set({ [STORAGE_KEYS.settings]: { audioEnabled: "yes" } });
-    expect(await store.readSettings()).toEqual({ audioEnabled: true });
+    await area.set({ [STORAGE_KEYS.settings]: { audioEnabled: "yes", extensionEnabled: "no" } });
+    expect(await store.readSettings()).toEqual({ audioEnabled: true, extensionEnabled: true });
+
+    await area.set({ [STORAGE_KEYS.settings]: { extensionEnabled: false } });
+    expect(await store.readSettings()).toEqual({ audioEnabled: true, extensionEnabled: false });
   });
 
   it("formats dates in local time", () => {

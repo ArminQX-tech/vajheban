@@ -31,6 +31,7 @@ export default defineConfig({
       input: {
         index: path.resolve(extensionRoot, "index.html"),
         popup: path.resolve(extensionRoot, "popup.html"),
+        print: path.resolve(extensionRoot, "print.html"),
         background: path.resolve(extensionRoot, "background.ts"),
       },
       output: {

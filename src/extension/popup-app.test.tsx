@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { STORAGE_KEYS } from "@/features/vocabulary/storage";
@@ -95,5 +95,34 @@ describe("PopupApp loading and empty states", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
 
     expect(await screen.findByText("Serendipity")).toBeInTheDocument();
+  });
+
+  it("toggles the extension from the popup header and stays usable when disabled", async () => {
+    const { data } = installChromeStorage();
+
+    const first = render(<PopupApp />);
+    const toggle = await screen.findByRole("switch", { name: "خاموش کردن افزونه" });
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(toggle);
+
+    expect(await screen.findByRole("switch", { name: "روشن کردن افزونه" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await waitFor(() => {
+      expect(data.get(STORAGE_KEYS.settings)).toMatchObject({
+        audioEnabled: true,
+        extensionEnabled: false,
+      });
+    });
+    expect(screen.getByText("Serendipity")).toBeInTheDocument();
+
+    first.unmount();
+    render(<PopupApp />);
+    expect(await screen.findByRole("switch", { name: "روشن کردن افزونه" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
   });
 });

@@ -306,21 +306,33 @@ web build green.
       percentage widths, wrapping, repeating `<thead>`, A4 landscape page setup
       and `dir="auto"` / `lang="fa"` cells for mixed Persian/English text.
 - [x] `src/features/vocabulary/export-download.ts`: multi-format downloads plus
-      hidden-iframe print flow for PDF (copies the app's self-hosted
-      `@font-face` rules into the print document so Vazirmatn/DM Sans stay
-      available offline).
+      a dedicated print flow for PDF (copies the app's self-hosted `@font-face`
+      rules into the print document so Vazirmatn/DM Sans stay available
+      offline). In the extension, the printable HTML is handed through
+      `chrome.storage.session` to a real `print.html` tab, because popups close
+      when focus moves to the print dialog; the web preview opens a dedicated
+      window with an iframe fallback and explicit error feedback.
 - [x] Redesigned shared `ExportDialog`: multi-select format cards, priority and
-      translation-status filters, per-word checkboxes, Select all (shown) /
-      Clear, exact selected count, shared-column summary, and a disabled
-      download action until words and a format are chosen. Defaults to no
-      selection, or the dashboard's checked rows when opened from
+      translation-status filters, per-word checkboxes, Select all (filtered) /
+      Select all words / Clear, exact selected count, shared-column summary, and
+      a disabled download action until words and a format are chosen. Defaults
+      to no selection, or the dashboard's checked rows when opened from
       "Export selected"; the popup now opens the same dialog instead of
       bypassing selection.
-- [x] Tests: 98/98 across 11 files — CSV/TSV/JSON formatting, BOM, Persian and
-      mixed-direction text, PDF table markup, selective filtering/exporting,
-      ExportDialog interaction, and workspace selection handoff.
+- [x] Extension power toggle: persisted `extensionEnabled` setting (default
+      true) with a compact cyan/slate pill switch at the far right of the popup
+      and dashboard headers; content script unmounts/remounts the selection chip
+      on storage changes, the worker rejects page capture while off, and the
+      context menu is removed/re-registered accordingly. Popup/dashboard stay
+      usable for re-enabling, with a brief `chrome://extensions` note in
+      Settings.
+- [x] Tests: 109/109 across 13 files — CSV/TSV/JSON formatting, BOM, Persian and
+      mixed-direction text, PDF table markup and print-tab handoff/errors,
+      selective filtering/exporting, ExportDialog interaction including Select
+      all words, workspace selection handoff, extension toggle persistence and
+      content-script chip gating.
 - [x] Verify: `npx tsc --noEmit`, `npm test`, `npm run lint`,
-      `npm run build:extension`.
+      `npm run build:extension`, `npm run build`.
 
 ---
 

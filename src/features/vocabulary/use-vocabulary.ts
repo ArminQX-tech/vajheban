@@ -32,6 +32,7 @@ export type VocabularyVault = {
   toggleFavorite: (id: string) => Promise<void>;
   setPriority: (id: string, priority: Priority) => Promise<void>;
   setAudioEnabled: (enabled: boolean) => Promise<void>;
+  setExtensionEnabled: (enabled: boolean) => Promise<void>;
   reload: () => Promise<void>;
 };
 
@@ -242,20 +243,30 @@ export function useVocabulary(): VocabularyVault {
     [ensureStore, setAllWords, reportError],
   );
 
-  const setAudioEnabled = useCallback(
-    async (enabled: boolean) => {
+  const setBooleanSetting = useCallback(
+    async (key: "audioEnabled" | "extensionEnabled", enabled: boolean) => {
       refreshSeqRef.current += 1;
-      setSettings((current) => ({ ...current, audioEnabled: enabled }));
+      setSettings((current) => ({ ...current, [key]: enabled }));
       try {
         const store = ensureStore();
         const current = await store.readSettings();
-        await store.writeSettings({ ...current, audioEnabled: enabled });
+        await store.writeSettings({ ...current, [key]: enabled });
       } catch (error) {
-        setSettings((current) => ({ ...current, audioEnabled: !enabled }));
+        setSettings((current) => ({ ...current, [key]: !enabled }));
         reportError(error);
       }
     },
     [ensureStore, reportError],
+  );
+
+  const setAudioEnabled = useCallback(
+    (enabled: boolean) => setBooleanSetting("audioEnabled", enabled),
+    [setBooleanSetting],
+  );
+
+  const setExtensionEnabled = useCallback(
+    (enabled: boolean) => setBooleanSetting("extensionEnabled", enabled),
+    [setBooleanSetting],
   );
 
   const reload = useCallback(async () => {
@@ -279,6 +290,7 @@ export function useVocabulary(): VocabularyVault {
       toggleFavorite,
       setPriority,
       setAudioEnabled,
+      setExtensionEnabled,
       reload,
     }),
     [
@@ -293,6 +305,7 @@ export function useVocabulary(): VocabularyVault {
       toggleFavorite,
       setPriority,
       setAudioEnabled,
+      setExtensionEnabled,
       reload,
     ],
   );
