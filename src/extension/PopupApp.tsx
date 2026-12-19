@@ -6,7 +6,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { Logo } from "@/features/vocabulary/components/logo";
 import { ExtensionPopup } from "@/features/vocabulary/components/popup-view";
 import { SettingsDialog } from "@/features/vocabulary/components/settings-dialog";
-import { downloadVocabularyExport, type ExportFormat } from "@/features/vocabulary/export-download";
 import { useVocabulary } from "@/features/vocabulary/use-vocabulary";
 import type { Priority } from "@/features/vocabulary/vocabulary";
 
@@ -30,11 +29,6 @@ export function PopupApp() {
     setTags((current) =>
       current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag],
     );
-
-  const download = (format: ExportFormat) => {
-    downloadVocabularyExport(vault.words, format);
-    toast.success(`${vault.words.length} words exported`);
-  };
 
   const speak = (word: string) => {
     if (!vault.settings.audioEnabled) {
@@ -65,8 +59,6 @@ export function PopupApp() {
           onOpenDashboard={openDashboardTab}
           onOpenSettings={() => setSettingsOpen(true)}
           onSpeak={speak}
-          onDownload={download}
-          onOpenExport={openDashboardTab}
         />
       ) : vault.status === "error" ? (
         <div className="popup-window popup-state" role="alert">

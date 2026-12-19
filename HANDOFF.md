@@ -294,6 +294,34 @@ web build green.
 - [x] Verify: `npx tsc --noEmit`, `npm test` (82/82 across 10 files),
       `npm run lint`, `npm run build:extension`.
 
+### Step 7 — User-controlled exports (CSV / TSV / PDF / JSON) — **DONE**
+- [x] Shared export schema in `src/features/vocabulary/vocabulary.ts`:
+      `Word, Translation, Context Sentence, Part of Speech, Priority, Status,
+      Source URL, Created At`; `toExportRecord()` produces aligned rows for
+      every format (Priority as English label, Status = `Translated` /
+      `Needs translation`).
+- [x] Serializers: CSV with UTF-8 BOM, RFC 4180 quoting and CRLF; TSV with
+      escaped backslashes/tabs/newlines; JSON array of objects with the same
+      fields; print-ready PDF HTML (`buildPdfTableHtml`) with borders, fixed
+      percentage widths, wrapping, repeating `<thead>`, A4 landscape page setup
+      and `dir="auto"` / `lang="fa"` cells for mixed Persian/English text.
+- [x] `src/features/vocabulary/export-download.ts`: multi-format downloads plus
+      hidden-iframe print flow for PDF (copies the app's self-hosted
+      `@font-face` rules into the print document so Vazirmatn/DM Sans stay
+      available offline).
+- [x] Redesigned shared `ExportDialog`: multi-select format cards, priority and
+      translation-status filters, per-word checkboxes, Select all (shown) /
+      Clear, exact selected count, shared-column summary, and a disabled
+      download action until words and a format are chosen. Defaults to no
+      selection, or the dashboard's checked rows when opened from
+      "Export selected"; the popup now opens the same dialog instead of
+      bypassing selection.
+- [x] Tests: 98/98 across 11 files — CSV/TSV/JSON formatting, BOM, Persian and
+      mixed-direction text, PDF table markup, selective filtering/exporting,
+      ExportDialog interaction, and workspace selection handoff.
+- [x] Verify: `npx tsc --noEmit`, `npm test`, `npm run lint`,
+      `npm run build:extension`.
+
 ---
 
 ## 4. Known constraints and gotchas

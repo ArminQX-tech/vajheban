@@ -218,4 +218,27 @@ describe("Vocabulary workspace", () => {
       expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
     });
   });
+
+  it("opens the export center without blindly preselecting every word", async () => {
+    installChromeStorage();
+
+    render(<VocabularyWorkspace />);
+    await screen.findByText("Serendipity");
+
+    fireEvent.click(screen.getByRole("button", { name: /Export center/i }));
+
+    expect(await screen.findByText("0 words selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Select words to export" })).toBeDisabled();
+  });
+
+  it("preselects checked dashboard rows when exporting selected words", async () => {
+    installChromeStorage();
+
+    render(<VocabularyWorkspace />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select Serendipity" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Export selected/i }));
+
+    expect(await screen.findByText("1 word selected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download 1 word" })).toBeEnabled();
+  });
 });

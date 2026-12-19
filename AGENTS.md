@@ -69,7 +69,9 @@ use the editor.
   polished loading/empty states, release packaging (`npm run package:extension`
   → `vocavault-v0.1.0.zip`), and automatic translation
   (`src/extension/translation.ts` ordered provider chain + MyMemory fallback with
-  the LRU `translation_cache` in `src/extension/translation-cache.ts`).
+  the LRU `translation_cache` in `src/extension/translation-cache.ts`), plus
+  user-controlled exports (shared schema, CSV/TSV/JSON downloads and printable
+  PDF table via the shared `ExportDialog`).
   `npm run build:extension` emits `dist-extension/` and runs
   `scripts/validate-extension.mjs`.
 - Loading `dist-extension/` unpacked in Chrome remains the required runtime

@@ -23,9 +23,8 @@ import { Logo } from "./components/logo";
 import { PopupView } from "./components/popup-view";
 import { SelectionPreview } from "./components/selection-preview";
 import { SettingsDialog } from "./components/settings-dialog";
-import { downloadVocabularyExport, type ExportFormat } from "./export-download";
 import { useVocabulary } from "./use-vocabulary";
-import type { Priority, Vocabulary } from "./vocabulary";
+import type { Priority } from "./vocabulary";
 
 type View = "dashboard" | "popup" | "tooltip";
 
@@ -51,9 +50,6 @@ export function VocabularyWorkspace() {
 
   const words = vault.words;
   const activeChecked = checked.filter((id) => words.some((word) => word.id === id));
-  const exportWords: Vocabulary[] = activeChecked.length
-    ? words.filter((word) => activeChecked.includes(word.id))
-    : words;
 
   const toggleTag = (tag: Priority) =>
     setTags((current) =>
@@ -88,11 +84,6 @@ export function VocabularyWorkspace() {
     utterance.lang = "en-US";
     utterance.rate = 0.85;
     window.speechSynthesis.speak(utterance);
-  };
-
-  const download = (format: ExportFormat) => {
-    downloadVocabularyExport(exportWords, format);
-    toast.success(`${exportWords.length} words exported`);
   };
 
   const openDashboard = () => changeView("dashboard");
@@ -278,8 +269,6 @@ export function VocabularyWorkspace() {
                 onOpenDashboard={openDashboard}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onSpeak={speak}
-                onDownload={download}
-                onOpenExport={() => setExportOpen(true)}
               />
             )}
 
@@ -297,9 +286,8 @@ export function VocabularyWorkspace() {
         <ExportDialog
           open={exportOpen}
           onOpenChange={setExportOpen}
-          words={exportWords}
-          selectedCount={activeChecked.length}
-          onDownload={download}
+          words={words}
+          initialSelectedIds={activeChecked}
         />
 
         <SettingsDialog
