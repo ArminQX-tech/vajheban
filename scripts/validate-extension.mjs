@@ -128,8 +128,23 @@ for (const permission of permissions) {
 for (const required of ALLOWED_PERMISSIONS) {
   if (!permissions.includes(required)) fail(`missing "${required}" permission`);
 }
-if (Array.isArray(manifest.host_permissions) && manifest.host_permissions.length) {
-  fail("host_permissions is unnecessary; content_scripts.matches already scopes access");
+
+// Translation runs in the service worker against user-configurable,
+// OpenAI-compatible chat-completions endpoints, so the wildcard HTTPS origin is
+// required; localhost entries cover self-hosted routers.
+const ALLOWED_HOST_PERMISSIONS = new Set([
+  "https://*/*",
+  "http://localhost/*",
+  "http://127.0.0.1/*",
+]);
+const hostPermissions = Array.isArray(manifest.host_permissions) ? manifest.host_permissions : [];
+if (!hostPermissions.includes("https://*/*")) {
+  fail("host_permissions must include https://*/* for configured chat-completions endpoints");
+}
+for (const host of hostPermissions) {
+  if (!ALLOWED_HOST_PERMISSIONS.has(host)) {
+    fail(`unexpected host_permission "${host}" — add it to ALLOWED_HOST_PERMISSIONS only if used`);
+  }
 }
 
 // 2. Referenced files exist -------------------------------------------------

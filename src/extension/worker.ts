@@ -1,10 +1,14 @@
-import { normalizeWord, type VocabularyStore } from "@/features/vocabulary/storage";
+import { normalizeWord, wordsMatch, type VocabularyStore } from "@/features/vocabulary/storage";
 
 import {
   isSaveSelectionMessage,
+  isTranslateSelectionMessage,
   MESSAGE_SAVE_SELECTION,
   type SaveSelectionMessage,
   type SaveSelectionResponse,
+  type TranslateSelectionMessage,
+  type TranslateSelectionResponse,
+  type WorkerResponse,
 } from "./messages";
 
 export const CONTEXT_MENU_ID = "vocavault-save-selection";
@@ -12,6 +16,10 @@ export const MAX_WORD_LENGTH = 120;
 export const MAX_CONTEXT_LENGTH = 500;
 
 export type BadgeKind = "added" | "duplicate" | "error";
+
+export type WordTranslator = {
+  translate(input: { word: string; context?: string }): Promise<{ translation: string | null }>;
+};
 
 export type WorkerActionApi = {
   setBadgeBackgroundColor(details: { color: string }): Promise<void> | void;
@@ -59,9 +67,10 @@ export function createWorkerController(deps: {
   store: VocabularyStore;
   action?: WorkerActionApi;
   contextMenus?: WorkerContextMenusApi;
+  translator?: WordTranslator;
   onError?: (message: string, error: unknown) => void;
 }) {
-  const { store, action, contextMenus } = deps;
+  const { store, action, contextMenus, translator } = deps;
   const logError =
     deps.onError ??
     ((message: string, error: unknown) => {
@@ -102,6 +111,30 @@ export function createWorkerController(deps: {
     }
   };
 
+  const resolveTranslation = async (word: string, context?: string): Promise<string> => {
+    if (!translator) return "";
+    try {
+      const result = await translator.translate({ word, ...(context ? { context } : {}) });
+      return result.translation?.trim() ?? "";
+    } catch (error) {
+      logError("could not translate a captured word", error);
+      return "";
+    }
+  };
+
+  const translateSelection = async (
+    input: TranslateSelectionMessage,
+  ): Promise<TranslateSelectionResponse> => {
+    const normalizedWord = clampAtWordBoundary(normalizeWord(input.word), MAX_WORD_LENGTH);
+    if (!normalizedWord) {
+      return { ok: false, error: "The selection is empty." };
+    }
+
+    const context = sanitizeContext(input.context);
+    const translation = await resolveTranslation(normalizedWord, context);
+    return { ok: true, translation: translation.trim() ? translation.trim() : null };
+  };
+
   const saveSelection = async (input: SaveSelectionMessage): Promise<SaveSelectionResponse> => {
     const normalizedWord = clampAtWordBoundary(normalizeWord(input.word), MAX_WORD_LENGTH);
     if (!normalizedWord) {
@@ -114,9 +147,24 @@ export function createWorkerController(deps: {
 
     try {
       await store.ensureSeeded();
+
+      // Report duplicates before translating: a repeated save must not wait on
+      // the provider chain (or six-second timeouts) just to say "already saved".
+      const existing = (await store.readWords()).find((entry) =>
+        wordsMatch(entry.word, normalizedWord),
+      );
+      if (existing) {
+        flashBadge("duplicate");
+        return { ok: true, added: false, word: existing };
+      }
+
+      // Reuse a translation the chip already fetched for this selection; only
+      // call the provider chain when none was supplied.
+      const translation =
+        input.translation?.trim() || (await resolveTranslation(normalizedWord, context));
       const result = await store.addWord({
         word: normalizedWord,
-        translation: "",
+        translation,
         ...(context ? { context } : {}),
         ...(sourceUrl ? { sourceUrl } : {}),
         priority: input.priority ?? "normal",
@@ -164,21 +212,30 @@ export function createWorkerController(deps: {
 
   const handleRuntimeMessage = (
     message: unknown,
-    sendResponse: (response: SaveSelectionResponse) => void,
+    sendResponse: (response: WorkerResponse) => void,
   ): boolean => {
-    if (!isSaveSelectionMessage(message)) return false;
+    if (isSaveSelectionMessage(message)) {
+      void saveSelection(message).then((response) => {
+        sendResponse(response);
+      });
+      // Keep the channel open for the async response.
+      return true;
+    }
 
-    void saveSelection(message).then((response) => {
-      sendResponse(response);
-    });
+    if (isTranslateSelectionMessage(message)) {
+      void translateSelection(message).then((response) => {
+        sendResponse(response);
+      });
+      return true;
+    }
 
-    // Keep the channel open for the async response.
-    return true;
+    return false;
   };
 
   return {
     seedVault,
     saveSelection,
+    translateSelection,
     flashBadge,
     registerContextMenu,
     handleContextMenuClick,

@@ -1,10 +1,19 @@
 import { createVocabularyStore, resolveStorageArea } from "@/features/vocabulary/storage";
 
+import { createTranslator } from "./translation";
 import { createWorkerController } from "./worker";
 
-const store = createVocabularyStore(resolveStorageArea().area);
+const area = resolveStorageArea().area;
+const store = createVocabularyStore(area);
+const translator = createTranslator({
+  area,
+  onError: (message, error) => {
+    console.warn(`[vocavault] ${message}`, error);
+  },
+});
 const controller = createWorkerController({
   store,
+  translator,
   action: chrome.action,
   contextMenus: chrome.contextMenus,
 });

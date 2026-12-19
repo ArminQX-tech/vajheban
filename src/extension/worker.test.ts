@@ -8,7 +8,7 @@ import {
 } from "@/features/vocabulary/storage";
 import { needsTranslation } from "@/features/vocabulary/vocabulary";
 
-import { MESSAGE_SAVE_SELECTION } from "./messages";
+import { MESSAGE_SAVE_SELECTION, MESSAGE_TRANSLATE_SELECTION } from "./messages";
 import { CONTEXT_MENU_ID, createWorkerController } from "./worker";
 
 function createMockAction() {
@@ -147,6 +147,34 @@ describe("extension worker controller", () => {
     expect(res.word.sourceUrl).toBeUndefined();
   });
 
+  it("skips translation for an already-saved word", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: "واژه", provider: "mymemory" }),
+    };
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator,
+    });
+
+    await controller.saveSelection({ type: MESSAGE_SAVE_SELECTION, word: "Candor" });
+    expect(translator.translate).toHaveBeenCalledTimes(1);
+
+    const duplicate = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "  candor ",
+      context: "A different sentence.",
+    });
+
+    expect(duplicate).toMatchObject({ ok: true, added: false });
+    expect(translator.translate).toHaveBeenCalledTimes(1);
+    expect(await store.readWords()).toHaveLength(1);
+  });
+
   it("stores the priority chosen at save time", async () => {
     const store = createVocabularyStore(
       createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
@@ -164,6 +192,143 @@ describe("extension worker controller", () => {
     if (!response.ok) return;
     expect(response.word?.priority).toBe("urgent");
     expect((await store.readWords())[0]?.priority).toBe("urgent");
+  });
+
+  it("stores the automatic translation returned by the translator", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: "همه‌جا حاضر", provider: "mymemory" }),
+    };
+    const controller = createWorkerController({ store, action: createMockAction(), translator });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Ubiquitous",
+      context: "Technology is ubiquitous today.",
+    });
+
+    expect(response).toMatchObject({ ok: true, added: true });
+    if (!response.ok) return;
+    expect(response.word?.translation).toBe("همه‌جا حاضر");
+    expect(needsTranslation(response.word!)).toBe(false);
+    expect(translator.translate).toHaveBeenCalledWith({
+      word: "Ubiquitous",
+      context: "Technology is ubiquitous today.",
+    });
+  });
+
+  it("still saves with Needs translation when no translation is available", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator: { translate: vi.fn().mockResolvedValue({ translation: null, provider: null }) },
+    });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Candor",
+    });
+
+    expect(response).toMatchObject({ ok: true, added: true });
+    if (!response.ok) return;
+    expect(response.word?.translation).toBe("");
+    expect(needsTranslation(response.word!)).toBe(true);
+    expect(await store.readWords()).toHaveLength(1);
+  });
+
+  it("stores a translation supplied by the chip without translating again", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: "unused", provider: "mymemory" }),
+    };
+    const controller = createWorkerController({ store, action: createMockAction(), translator });
+
+    const response = await controller.saveSelection({
+      type: MESSAGE_SAVE_SELECTION,
+      word: "Resilience",
+      translation: "تاب‌آوری",
+    });
+
+    expect(response).toMatchObject({ ok: true, added: true });
+    if (!response.ok) return;
+    expect(response.word?.translation).toBe("تاب‌آوری");
+    expect(translator.translate).not.toHaveBeenCalled();
+  });
+
+  it("translates a selection on request without saving it", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: " تاب‌آوری ", provider: "mymemory" }),
+    };
+    const controller = createWorkerController({ store, action: createMockAction(), translator });
+
+    const response = await controller.translateSelection({
+      type: MESSAGE_TRANSLATE_SELECTION,
+      word: "Resilience",
+      context: "Her resilience helped.",
+    });
+
+    expect(response).toEqual({ ok: true, translation: "تاب‌آوری" });
+    expect(translator.translate).toHaveBeenCalledWith({
+      word: "Resilience",
+      context: "Her resilience helped.",
+    });
+    expect(await store.readWords()).toHaveLength(0);
+  });
+
+  it("reports no translation when the translator returns nothing", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator: { translate: vi.fn().mockResolvedValue({ translation: null, provider: null }) },
+    });
+
+    await expect(
+      controller.translateSelection({ type: MESSAGE_TRANSLATE_SELECTION, word: "Candor" }),
+    ).resolves.toEqual({ ok: true, translation: null });
+    expect(await store.readWords()).toHaveLength(0);
+  });
+
+  it("handles translate runtime messages", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator: {
+        translate: vi.fn().mockResolvedValue({ translation: "آرام", provider: "mymemory" }),
+      },
+    });
+    const sendResponse = vi.fn();
+
+    const keepOpen = controller.handleRuntimeMessage(
+      { type: MESSAGE_TRANSLATE_SELECTION, word: "Calm" },
+      sendResponse,
+    );
+    expect(keepOpen).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(sendResponse).toHaveBeenCalledWith({ ok: true, translation: "آرام" });
+    });
   });
 
   it("saves via context menu clicks and ignores other menu items", async () => {

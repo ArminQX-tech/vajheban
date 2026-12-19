@@ -41,17 +41,21 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   `vocavault.meta.v1`. Bump the suffix and add a migration when the shape changes.
 - Sample words are seeded **once** behind `meta.seeded === true`, so a user who
   deletes everything keeps an empty vault.
-- No translation API. Captured words (step 4) are saved with an empty
-  `translation` and surface a "Needs translation" state; the detail dialog edits
-  translation / POS / context / source in place.
+- Automatic translation: captured words go through the ordered fallback chain in
+  `src/extension/translation.ts` (custom OpenAI-compatible chat-completions
+  entries, then keyless MyMemory) with an LRU `translation_cache` in
+  `chrome.storage.local`. When every provider fails or the browser is offline,
+  the word is still saved with an empty `translation` and the existing
+  "Needs translation" state; the detail dialog edits translation / POS / context /
+  source in place.
 
 ### Content script (step 4)
 - Vanilla DOM + **closed Shadow DOM** chip, its own small CSS (no Tailwind
   injected into host pages). Saves through
   `chrome.runtime.sendMessage` → service worker → `chrome.storage.local`.
 - Broad host match (`http://*/*`, `https://*/*`) is accepted for the chip UX.
-  Permissions stay `storage` (+ `contextMenus`); no `host_permissions` beyond the
-  content-script matches.
+  Permissions stay `storage` (+ `contextMenus`); `host_permissions` covers
+  `https://*/*` plus localhost so any configured chat-completions endpoint works.
 
 ---
 
@@ -233,17 +237,18 @@ web build green.
 
 ### Step 5 — Polish, self-hosted fonts, & release packaging — **DONE**
 - [x] Self-hosted fonts (`@fontsource/dm-sans` 400–700 + `@fontsource/vazirmatn`
-      400–600): bundled via `src/extension/fonts.ts` into `main-popup.tsx` and
-      `main-dashboard.tsx` so the extension works offline under MV3 CSP
-      without modifying `vite.config.ts` or the web preview.
+      400–600): imported directly in `main-popup.tsx` and `main-dashboard.tsx`
+      so the extension works offline under MV3 CSP without modifying
+      `vite.config.ts` or the web preview.
 - [x] Loading & empty states: polished `PopupApp.tsx` + `popup.css` loading and
       error views with `<Logo compact />` and spacing; differentiated empty-vault
       vs filtered-empty states in `popup-view.tsx` (with `Reset filters`) and
       `dashboard-view.tsx` (with `Capture a word` when empty vs `Reset filters`
       when filtered); verified with `src/extension/popup-app.test.tsx`.
 - [x] Permission & static validation review: confirmed `manifest.json` keeps
-      minimal `["storage", "contextMenus"]`, no `host_permissions`, and explicit
-      `script-src 'self'; object-src 'self'` CSP; updated
+      minimal base permissions `["storage", "contextMenus"]`, explicit
+      `script-src 'self'; object-src 'self'` CSP, and translation `host_permissions`
+      (wildcard HTTPS + localhost from Step 6); updated
       `scripts/validate-extension.mjs` to enforce bundled `.woff2` font assets.
 - [x] Release packaging & docs: added zero-dependency
       `scripts/package-extension.mjs` and `npm run package:extension` emitting
@@ -255,6 +260,39 @@ web build green.
       `npm run validate:extension`, and `npm run package:extension` all green.
 - [ ] **Local-only check:** exercise the popup, dashboard, and selection chip in
       Chrome from `dist-extension/` (and confirm `vocavault-v0.1.0.zip` uploads/unzips cleanly).
+
+### Step 6 — Automatic translation — **DONE**
+- [x] Ordered fallback chain in `src/extension/translation.ts`:
+      `CHAT_COMPLETIONS_PROVIDERS` is the single manual list — add any free
+      OpenAI-compatible router as `{ id, endpoint, model, apiKey }`, highest
+      priority first. Entries missing a key, endpoint, or model are skipped, and
+      each request sends a concise English→Persian prompt with the word + context.
+      Requests abort after 6s; HTTP errors (including 429), empty output, echoed
+      words, and timeouts advance to the next entry. Keyless MyMemory runs last.
+- [x] Worker integration: `saveSelection` translates before storing and falls back
+      to a blank translation (`Needs translation`) when the cache, providers, or
+      network cannot produce one. Duplicate saves skip translation entirely.
+- [x] `translation_cache` LRU cache (`src/extension/translation-cache.ts`): keyed
+      by normalized word + 200-char context + target language, capped at 3,000
+      entries, refreshes `lastAccessedAt` on hits, evicts the oldest entries on
+      overflow, and shrinks/retries when storage reports a quota error.
+- [x] `manifest.json` allows `https://*/*` (any chat-completions endpoint) plus
+      localhost; the validator requires the HTTPS wildcard and rejects any other
+      origin pattern.
+- [x] Selection chip actions (no auto-translation on selection): the popover
+      shows **Translate** / **Save** / **Copy**. Translate explicitly requests a
+      translation (`MESSAGE_TRANSLATE_SELECTION`) and renders it inline without
+      saving; Save forwards that translation so the worker stores it without a
+      second provider request; Copy writes the selection to the clipboard with a
+      brief "Copied" label. Escape, outside clicks, and clearing the selection
+      dismiss the chip.
+- [x] Tests: cache keys/hits/misses/LRU/quota retry, multiple custom entries,
+      blank-entry skipping, fallback progression/timeouts, prompt shape, response
+      cleaning, cache integration, worker saves with and without translation,
+      chip action flow (no auto-translate, inline translation reuse, copy
+      feedback, dismissal), and worker translate messages.
+- [x] Verify: `npx tsc --noEmit`, `npm test` (82/82 across 10 files),
+      `npm run lint`, `npm run build:extension`.
 
 ---
 

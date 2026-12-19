@@ -1,6 +1,6 @@
 import { priorities, type Priority } from "@/features/vocabulary/vocabulary";
 
-import type { SaveSelectionResponse } from "./messages";
+import type { SaveSelectionResponse, TranslateSelectionResponse } from "./messages";
 import {
   getSelectionCapture,
   type SelectionCapture,
@@ -9,12 +9,24 @@ import {
 
 export type ChipStatus = "idle" | "saving" | "saved" | "duplicate" | "error";
 
+type TranslationState = "idle" | "loading" | "ready" | "unavailable";
+
 export type SaveCaptureFn = (capture: {
   word: string;
   context: string;
   sourceUrl?: string;
   priority: Priority;
+  /** Already-fetched translation for this selection, when available. */
+  translation?: string;
 }) => Promise<SaveSelectionResponse>;
+
+export type TranslateCaptureFn = (capture: {
+  word: string;
+  context: string;
+  sourceUrl?: string;
+}) => Promise<TranslateSelectionResponse>;
+
+export type CopyTextFn = (text: string) => Promise<boolean>;
 
 const HOST_ID = "vocavault-selection-host";
 const VIEWPORT_PADDING = 8;
@@ -39,8 +51,8 @@ const CHIP_STYLES = `
   position: fixed;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: min(320px, calc(100vw - 16px));
+  gap: 7px;
+  max-width: min(340px, calc(100vw - 16px));
   padding: 8px 8px 8px 10px;
   border-radius: 16px;
   background: #ffffff;
@@ -76,7 +88,7 @@ const CHIP_STYLES = `
 .vv-word {
   flex: 1;
   min-width: 0;
-  max-width: 190px;
+  max-width: 210px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -89,15 +101,43 @@ const CHIP_STYLES = `
   gap: 8px;
   min-width: 0;
 }
-.vv-controls {
+.vv-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+}
+.vv-action {
+  appearance: none;
+  border: 1px solid rgba(22, 36, 31, 0.14);
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #16241f;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, opacity 120ms ease, border-color 120ms ease;
+}
+.vv-action:hover:not(:disabled) {
+  background: #f1f5f2;
+}
+.vv-action:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .vv-priorities {
   display: inline-flex;
   align-items: center;
+  align-self: flex-start;
   gap: 2px;
   padding: 2px;
   border-radius: 999px;
@@ -150,27 +190,17 @@ const CHIP_STYLES = `
   background: #2f6f5c;
 }
 .vv-save {
-  appearance: none;
-  border: 0;
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  border-radius: 999px;
+  flex: 1.2;
+  border-color: #2b6e57;
   background: #2b6e57;
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.2;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms ease, opacity 120ms ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .vv-save:hover:not(:disabled) {
   background: #225845;
 }
-.vv-save:focus-visible,
+.vv-action:focus-visible,
 .vv-close:focus-visible,
 .vv-priority:focus-visible {
   outline: 2px solid #2b6e57;
@@ -184,12 +214,41 @@ const CHIP_STYLES = `
   background: #1f6b4b;
 }
 .vv-chip[data-status="duplicate"] .vv-save {
+  border-color: rgba(22, 36, 31, 0.14);
   background: #eef3f0;
   color: #2f4b41;
 }
 .vv-chip[data-status="error"] .vv-save {
+  border-color: #b91c1c;
   background: #b91c1c;
   color: #ffffff;
+}
+.vv-chip[data-copied="true"] .vv-copy {
+  background: #e9f3ee;
+  border-color: #2b6e57;
+  color: #26644f;
+}
+.vv-result {
+  display: none;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: #f1f5f2;
+  color: #16241f;
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 96px;
+  overflow-y: auto;
+  text-align: start;
+}
+.vv-result[data-visible="true"] {
+  display: block;
+}
+.vv-result[data-tone="muted"] {
+  color: #5a6d66;
+  font-size: 12px;
 }
 .vv-close {
   appearance: none;
@@ -232,6 +291,54 @@ function createSvgIcon(pathD: string, size = 12): SVGSVGElement {
   return svg;
 }
 
+/** Clipboard write with a fallback for pages without the async Clipboard API. */
+function defaultCopyText(doc: Document, win: Window): CopyTextFn {
+  return async (text) => {
+    try {
+      const clipboard = win.navigator?.clipboard;
+      if (clipboard?.writeText) {
+        await clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fall back to execCommand below.
+    }
+
+    const parent = doc.body ?? doc.documentElement;
+    if (!parent) return false;
+
+    const selection = doc.getSelection();
+    const savedRanges: Range[] = [];
+    if (selection) {
+      for (let i = 0; i < selection.rangeCount; i += 1) {
+        savedRanges.push(selection.getRangeAt(i).cloneRange());
+      }
+    }
+
+    const textarea = doc.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.top = "-9999px";
+    textarea.style.left = "-9999px";
+    textarea.style.opacity = "0";
+    parent.appendChild(textarea);
+
+    try {
+      textarea.select();
+      return typeof doc.execCommand === "function" ? doc.execCommand("copy") : false;
+    } catch {
+      return false;
+    } finally {
+      textarea.remove();
+      if (selection) {
+        selection.removeAllRanges();
+        for (const range of savedRanges) selection.addRange(range);
+      }
+    }
+  };
+}
+
 export function computeChipPosition(
   rect: SelectionRect,
   chipSize: { width: number; height: number },
@@ -258,11 +365,16 @@ export function computeChipPosition(
 
 export function mountSelectionChip(options: {
   onSave: SaveCaptureFn;
+  onTranslate?: TranslateCaptureFn;
+  copyText?: CopyTextFn;
   doc?: Document;
   win?: Window;
 }) {
   const doc = options.doc ?? document;
   const win = options.win ?? window;
+  const translateFn: TranslateCaptureFn =
+    options.onTranslate ?? (async () => ({ ok: true, translation: null }));
+  const copyFn = options.copyText ?? defaultCopyText(doc, win);
 
   const existing = doc.getElementById(HOST_ID);
   if (existing) existing.remove();
@@ -279,9 +391,11 @@ export function mountSelectionChip(options: {
   const chip = doc.createElement("div");
   chip.className = "vv-chip";
   chip.setAttribute("role", "dialog");
-  chip.setAttribute("aria-label", "Save word to VocaVault");
+  chip.setAttribute("aria-label", "VocaVault selection actions");
   chip.dataset["visible"] = "false";
   chip.dataset["status"] = "idle";
+  chip.dataset["translate"] = "idle";
+  chip.dataset["copied"] = "false";
 
   const brand = doc.createElement("span");
   brand.className = "vv-brand";
@@ -295,10 +409,20 @@ export function mountSelectionChip(options: {
   const wordLabel = doc.createElement("span");
   wordLabel.className = "vv-word";
 
+  const translateButton = doc.createElement("button");
+  translateButton.type = "button";
+  translateButton.className = "vv-action vv-translate";
+  translateButton.textContent = "Translate";
+
   const saveButton = doc.createElement("button");
   saveButton.type = "button";
-  saveButton.className = "vv-save";
+  saveButton.className = "vv-action vv-save";
   saveButton.textContent = "Save";
+
+  const copyButton = doc.createElement("button");
+  copyButton.type = "button";
+  copyButton.className = "vv-action vv-copy";
+  copyButton.textContent = "Copy";
 
   const closeButton = doc.createElement("button");
   closeButton.type = "button";
@@ -346,14 +470,22 @@ export function mountSelectionChip(options: {
     priorityGroup.append(button);
   }
 
+  const resultEl = doc.createElement("div");
+  resultEl.className = "vv-result";
+  resultEl.setAttribute("role", "status");
+  resultEl.setAttribute("aria-live", "polite");
+  resultEl.dir = "auto";
+  resultEl.dataset["visible"] = "false";
+  resultEl.dataset["tone"] = "translation";
+
   const main = doc.createElement("div");
   main.className = "vv-main";
-  const controls = doc.createElement("div");
-  controls.className = "vv-controls";
+  const actions = doc.createElement("div");
+  actions.className = "vv-actions";
 
   main.append(brand, wordLabel, closeButton);
-  controls.append(priorityGroup, saveButton);
-  chip.append(main, controls);
+  actions.append(translateButton, saveButton, copyButton);
+  chip.append(main, actions, priorityGroup, resultEl);
   shadow.append(style, chip);
 
   const mountTarget = doc.body ?? doc.documentElement;
@@ -361,8 +493,13 @@ export function mountSelectionChip(options: {
 
   let currentCapture: SelectionCapture | null = null;
   let status: ChipStatus = "idle";
+  let translationState: TranslationState = "idle";
+  let translationText: string | null = null;
+  let translationPromise: Promise<void> | null = null;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
 
   const clearTimers = () => {
     if (hideTimer !== undefined) {
@@ -373,6 +510,16 @@ export function mountSelectionChip(options: {
       clearTimeout(selectionTimer);
       selectionTimer = undefined;
     }
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
+  };
+
+  const syncActionButtons = () => {
+    translateButton.disabled = status === "saving" || translationState === "loading";
+    translateButton.textContent = translationState === "loading" ? "Translating…" : "Translate";
+    copyButton.disabled = status === "saving";
   };
 
   const setStatus = (next: ChipStatus, buttonText?: string) => {
@@ -396,6 +543,24 @@ export function mountSelectionChip(options: {
     } else {
       saveButton.textContent = "Couldn't save";
     }
+    syncActionButtons();
+  };
+
+  const setResult = (text: string, tone: "translation" | "muted") => {
+    const visible = text.trim().length > 0;
+    resultEl.textContent = visible ? text : "";
+    resultEl.dataset["visible"] = String(visible);
+    resultEl.dataset["tone"] = tone;
+  };
+
+  const resetTransientState = () => {
+    translationState = "idle";
+    translationText = null;
+    translationPromise = null;
+    chip.dataset["translate"] = "idle";
+    chip.dataset["copied"] = "false";
+    copyButton.textContent = "Copy";
+    setResult("", "translation");
   };
 
   const hide = () => {
@@ -403,7 +568,12 @@ export function mountSelectionChip(options: {
       clearTimeout(hideTimer);
       hideTimer = undefined;
     }
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
     currentCapture = null;
+    resetTransientState();
     chip.dataset["visible"] = "false";
     setStatus("idle");
   };
@@ -424,7 +594,12 @@ export function mountSelectionChip(options: {
       clearTimeout(hideTimer);
       hideTimer = undefined;
     }
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
     currentCapture = capture;
+    resetTransientState();
     wordLabel.textContent = capture.word;
     wordLabel.title = capture.word;
     setPriority("normal");
@@ -436,53 +611,141 @@ export function mountSelectionChip(options: {
   const syncFromSelection = () => {
     const capture = getSelectionCapture(doc, host);
     if (!capture) {
-      if (status === "idle") hide();
+      if (status === "idle" && translationState === "idle") hide();
       return;
     }
 
-    // While a save is in flight (or its result is showing), don't re-render the
-    // same capture: show() would reset the priority picker to "normal" and
-    // clobber the saving/saved state.
+    // While an action is in flight (or its result is showing), don't re-render
+    // the same capture: show() would reset the picker and discard the fetched
+    // translation or feedback.
     const sameCapture =
       currentCapture !== null &&
       capture.word === currentCapture.word &&
       capture.context === currentCapture.context;
-    if (sameCapture && status !== "idle") return;
+    if (sameCapture && (status !== "idle" || translationState !== "idle")) return;
 
     show(capture);
   };
 
+  const handleTranslate = async () => {
+    if (!currentCapture || translationState === "loading" || status === "saving") return;
+    const capture = currentCapture;
+
+    translationState = "loading";
+    translationText = null;
+    chip.dataset["translate"] = "loading";
+    syncActionButtons();
+    setResult("Translating…", "muted");
+    positionChip(capture.rect);
+
+    const task = (async () => {
+      let response: TranslateSelectionResponse;
+      try {
+        response = await translateFn({
+          word: capture.word,
+          context: capture.context,
+          ...(capture.sourceUrl ? { sourceUrl: capture.sourceUrl } : {}),
+        });
+      } catch {
+        response = { ok: false, error: "Couldn't translate" };
+      }
+
+      if (destroyed || currentCapture !== capture) return;
+
+      if (response.ok && response.translation && response.translation.trim()) {
+        translationText = response.translation.trim();
+        translationState = "ready";
+        chip.dataset["translate"] = "ready";
+        setResult(translationText, "translation");
+      } else {
+        translationState = "unavailable";
+        chip.dataset["translate"] = "unavailable";
+        setResult(
+          response.ok ? "No translation available" : response.error || "Couldn't translate",
+          "muted",
+        );
+      }
+      syncActionButtons();
+      positionChip(capture.rect);
+    })();
+
+    translationPromise = task;
+    try {
+      await task;
+    } finally {
+      if (translationPromise === task) translationPromise = null;
+    }
+  };
+
   const handleSave = async () => {
     if (!currentCapture || status === "saving") return;
-
-    const payload = {
-      word: currentCapture.word,
-      context: currentCapture.context,
-      ...(currentCapture.sourceUrl ? { sourceUrl: currentCapture.sourceUrl } : {}),
-      priority: selectedPriority,
-    };
+    const capture = currentCapture;
 
     setStatus("saving");
     try {
+      // If Translate is still in flight, wait for it so Save reuses its result
+      // instead of issuing a second translation request.
+      if (translationState === "loading" && translationPromise) {
+        await translationPromise.catch(() => {});
+        if (destroyed || currentCapture !== capture) return;
+      }
+
+      const payload = {
+        word: capture.word,
+        context: capture.context,
+        ...(capture.sourceUrl ? { sourceUrl: capture.sourceUrl } : {}),
+        priority: selectedPriority,
+        ...(translationText ? { translation: translationText } : {}),
+      };
+
       const response = await options.onSave(payload);
-      if (!currentCapture) return;
+      if (destroyed || currentCapture !== capture) return;
 
       if (!response.ok) {
         setStatus("error", response.error || "Couldn't save");
-        positionChip(currentCapture.rect);
+        positionChip(capture.rect);
         hideTimer = setTimeout(hide, 2800);
         return;
       }
 
       setStatus(response.added ? "saved" : "duplicate");
-      positionChip(currentCapture.rect);
+      positionChip(capture.rect);
       hideTimer = setTimeout(hide, 1400);
     } catch {
-      if (!currentCapture) return;
+      if (destroyed || currentCapture !== capture) return;
       setStatus("error", "Couldn't save");
-      positionChip(currentCapture.rect);
+      positionChip(capture.rect);
       hideTimer = setTimeout(hide, 2800);
     }
+  };
+
+  const handleCopy = async () => {
+    if (!currentCapture || status === "saving") return;
+    const capture = currentCapture;
+
+    let copied = false;
+    try {
+      copied = await copyFn(capture.word);
+    } catch {
+      copied = false;
+    }
+    if (destroyed || currentCapture !== capture) return;
+
+    if (copyTimer !== undefined) {
+      clearTimeout(copyTimer);
+      copyTimer = undefined;
+    }
+    chip.dataset["copied"] = copied ? "true" : "false";
+    copyButton.textContent = copied ? "Copied" : "Copy failed";
+    copyTimer = setTimeout(
+      () => {
+        copyTimer = undefined;
+        if (destroyed || currentCapture !== capture) return;
+        chip.dataset["copied"] = "false";
+        copyButton.textContent = "Copy";
+      },
+      copied ? 1300 : 1800,
+    );
   };
 
   // Keep the page selection intact until the click handler runs.
@@ -497,10 +760,22 @@ export function mountSelectionChip(options: {
     event.stopPropagation();
   });
 
+  translateButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void handleTranslate();
+  });
+
   saveButton.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
     void handleSave();
+  });
+
+  copyButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    void handleCopy();
   });
 
   closeButton.addEventListener("click", (event) => {
@@ -533,7 +808,7 @@ export function mountSelectionChip(options: {
   };
 
   const onSelectionChange = () => {
-    if (status !== "idle") return;
+    if (chip.dataset["visible"] !== "true") return;
     const selection = doc.getSelection();
     if (!selection || selection.isCollapsed) {
       hide();
@@ -554,6 +829,7 @@ export function mountSelectionChip(options: {
   win.addEventListener("resize", onViewportChange, { passive: true });
 
   const destroy = () => {
+    destroyed = true;
     clearTimers();
     doc.removeEventListener("mousedown", onMouseDown);
     doc.removeEventListener("mouseup", onMouseUp);

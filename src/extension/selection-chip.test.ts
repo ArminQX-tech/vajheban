@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { TranslateSelectionResponse } from "./messages";
 import { computeChipPosition, mountSelectionChip } from "./selection-chip";
 
 function mockRect(left: number, top: number, width = 80, height = 20): DOMRect {
@@ -14,6 +15,38 @@ function mockRect(left: number, top: number, width = 80, height = 20): DOMRect {
     y: top,
     toJSON: () => ({}),
   } as DOMRect;
+}
+
+function mountWithShadow(options: Parameters<typeof mountSelectionChip>[0]) {
+  let capturedShadow: ShadowRoot | null = null;
+  const origAttachShadow = Element.prototype.attachShadow;
+  const spy = vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (
+    this: Element,
+    init: ShadowRootInit,
+  ) {
+    const root = origAttachShadow.call(this, init);
+    capturedShadow = root;
+    return root;
+  });
+  const controller = mountSelectionChip(options);
+  spy.mockRestore();
+  const shadow = capturedShadow as ShadowRoot | null;
+  if (!shadow) throw new Error("selection chip shadow root was not attached");
+  return { controller, shadow };
+}
+
+function selectWord(word: string): void {
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<p>Her <span id="w">${word}</span> inspired everyone.</p>`,
+  );
+  const target = document.getElementById("w")!;
+  const range = document.createRange();
+  range.selectNodeContents(target);
+  range.getBoundingClientRect = () => mockRect(150, 120);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
 }
 
 describe("computeChipPosition", () => {
@@ -258,6 +291,241 @@ describe("selection chip (closed Shadow DOM)", () => {
         expect.objectContaining({ word: "ubiquitous", priority: "medium" }),
       );
     });
+
+    controller.destroy();
+  });
+
+  it("shows the action UI on selection without auto-translating or saving", () => {
+    const onTranslate = vi.fn();
+    const onSave = vi.fn();
+    const copyText = vi.fn();
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate, copyText });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    expect(chip.dataset["visible"]).toBe("true");
+    expect(shadow.querySelector(".vv-translate")?.textContent).toBe("Translate");
+    expect(shadow.querySelector(".vv-save")?.textContent).toBe("Save");
+    expect(shadow.querySelector(".vv-copy")?.textContent).toBe("Copy");
+    expect(chip.dataset["translate"]).toBe("idle");
+
+    expect(onTranslate).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(copyText).not.toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("translates inline without saving and reuses it on Save", async () => {
+    const onTranslate = vi.fn().mockResolvedValue({ ok: true, translation: "تاب‌آوری" });
+    const onSave = vi.fn().mockResolvedValue({ ok: true, added: true });
+    const copyText = vi.fn();
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate, copyText });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    const translateBtn = shadow.querySelector(".vv-translate") as HTMLButtonElement;
+    const saveBtn = shadow.querySelector(".vv-save") as HTMLButtonElement;
+    const result = shadow.querySelector(".vv-result") as HTMLElement;
+
+    translateBtn.click();
+
+    await vi.waitFor(() => {
+      expect(chip.dataset["translate"]).toBe("ready");
+      expect(result.dataset["visible"]).toBe("true");
+      expect(result.textContent).toBe("تاب‌آوری");
+    });
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+    expect(onTranslate).toHaveBeenCalledWith({
+      word: "resilience",
+      context: "Her resilience inspired everyone.",
+      sourceUrl: window.location.href,
+    });
+    expect(onSave).not.toHaveBeenCalled();
+
+    saveBtn.click();
+
+    await vi.waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith({
+        word: "resilience",
+        context: "Her resilience inspired everyone.",
+        sourceUrl: window.location.href,
+        priority: "normal",
+        translation: "تاب‌آوری",
+      });
+      expect(chip.dataset["status"]).toBe("saved");
+    });
+    // Save reuses the fetched translation instead of translating again.
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+    expect(copyText).not.toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("saves without translating when Translate was never clicked", async () => {
+    const onTranslate = vi.fn();
+    const onSave = vi.fn().mockResolvedValue({ ok: true, added: true });
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const saveBtn = shadow.querySelector(".vv-save") as HTMLButtonElement;
+    saveBtn.click();
+
+    await vi.waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("translation");
+    expect(onTranslate).not.toHaveBeenCalled();
+
+    controller.destroy();
+  });
+
+  it("waits for an in-flight translation before saving", async () => {
+    let resolveTranslate: ((response: TranslateSelectionResponse) => void) | undefined;
+    const onTranslate = vi.fn(
+      () =>
+        new Promise<TranslateSelectionResponse>((resolve) => {
+          resolveTranslate = resolve;
+        }),
+    );
+    const onSave = vi.fn().mockResolvedValue({ ok: true, added: true });
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const translateBtn = shadow.querySelector(".vv-translate") as HTMLButtonElement;
+    const saveBtn = shadow.querySelector(".vv-save") as HTMLButtonElement;
+
+    translateBtn.click();
+    saveBtn.click();
+
+    expect(onSave).not.toHaveBeenCalled();
+    resolveTranslate?.({ ok: true, translation: "تاب‌آوری" });
+
+    await vi.waitFor(() => {
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ word: "resilience", translation: "تاب‌آوری" }),
+      );
+    });
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+
+    controller.destroy();
+  });
+
+  it("shows unavailable feedback and still allows saving via the worker", async () => {
+    const onTranslate = vi.fn().mockResolvedValue({ ok: true, translation: null });
+    const onSave = vi.fn().mockResolvedValue({ ok: true, added: true });
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    const translateBtn = shadow.querySelector(".vv-translate") as HTMLButtonElement;
+    const saveBtn = shadow.querySelector(".vv-save") as HTMLButtonElement;
+    const result = shadow.querySelector(".vv-result") as HTMLElement;
+
+    translateBtn.click();
+    await vi.waitFor(() => {
+      expect(chip.dataset["translate"]).toBe("unavailable");
+      expect(result.textContent).toBe("No translation available");
+    });
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+
+    saveBtn.click();
+    await vi.waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    // The worker still runs its own translation/Needs translation path.
+    expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("translation");
+    expect(onTranslate).toHaveBeenCalledTimes(1);
+
+    controller.destroy();
+  });
+
+  it("copies the selected text with brief Copied feedback and no side effects", async () => {
+    vi.useFakeTimers();
+    const copyText = vi.fn().mockResolvedValue(true);
+    const onTranslate = vi.fn();
+    const onSave = vi.fn();
+    const { controller, shadow } = mountWithShadow({ onSave, onTranslate, copyText });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    const copyBtn = shadow.querySelector(".vv-copy") as HTMLButtonElement;
+
+    copyBtn.click();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(copyText).toHaveBeenCalledWith("resilience");
+    expect(copyBtn.textContent).toBe("Copied");
+    expect(chip.dataset["copied"]).toBe("true");
+    expect(onTranslate).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(copyBtn.textContent).toBe("Copy");
+    expect(chip.dataset["copied"]).toBe("false");
+
+    controller.destroy();
+  });
+
+  it("shows a brief failure label when copying fails", async () => {
+    vi.useFakeTimers();
+    const copyText = vi.fn().mockResolvedValue(false);
+    const { controller, shadow } = mountWithShadow({
+      onSave: vi.fn(),
+      onTranslate: vi.fn(),
+      copyText,
+    });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const copyBtn = shadow.querySelector(".vv-copy") as HTMLButtonElement;
+    copyBtn.click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(copyBtn.textContent).toBe("Copy failed");
+
+    await vi.advanceTimersByTimeAsync(1800);
+    expect(copyBtn.textContent).toBe("Copy");
+
+    controller.destroy();
+  });
+
+  it("dismisses on outside click and when the selection is cleared", () => {
+    const { controller, shadow } = mountWithShadow({
+      onSave: vi.fn(),
+      onTranslate: vi.fn(),
+    });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+
+    const chip = shadow.querySelector(".vv-chip") as HTMLElement;
+    expect(chip.dataset["visible"]).toBe("true");
+
+    // Clicking anywhere on the page dismisses the chip.
+    const paragraph = document.querySelector("p")!;
+    paragraph.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(chip.dataset["visible"]).toBe("false");
+
+    controller.syncFromSelection();
+    expect(chip.dataset["visible"]).toBe("true");
+
+    // Clearing the selection dismisses the chip.
+    window.getSelection()?.removeAllRanges();
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(chip.dataset["visible"]).toBe("false");
 
     controller.destroy();
   });

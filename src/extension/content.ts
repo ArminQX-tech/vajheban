@@ -3,9 +3,12 @@ import type { Priority } from "@/features/vocabulary/vocabulary";
 import {
   isPingMessage,
   MESSAGE_SAVE_SELECTION,
+  MESSAGE_TRANSLATE_SELECTION,
   type PingResponse,
   type SaveSelectionMessage,
   type SaveSelectionResponse,
+  type TranslateSelectionMessage,
+  type TranslateSelectionResponse,
 } from "./messages";
 import { mountSelectionChip } from "./selection-chip";
 
@@ -17,21 +20,8 @@ declare global {
   }
 }
 
-function sendSaveSelection(payload: {
-  word: string;
-  context: string;
-  sourceUrl?: string;
-  priority: Priority;
-}): Promise<SaveSelectionResponse> {
+function sendRuntimeMessage<T>(message: unknown, fallbackError: string): Promise<T> {
   return new Promise((resolve) => {
-    const message: SaveSelectionMessage = {
-      type: MESSAGE_SAVE_SELECTION,
-      word: payload.word,
-      priority: payload.priority,
-      ...(payload.context ? { context: payload.context } : {}),
-      ...(payload.sourceUrl ? { sourceUrl: payload.sourceUrl } : {}),
-    };
-
     try {
       chrome.runtime.sendMessage(message, (response: unknown) => {
         const runtimeError = chrome.runtime.lastError;
@@ -39,22 +29,55 @@ function sendSaveSelection(payload: {
           const invalidated = /context invalidated/i.test(runtimeError.message ?? "");
           resolve({
             ok: false,
-            error: invalidated ? "Reload page to save" : "Couldn't save",
-          });
+            error: invalidated ? "Reload page to retry" : fallbackError,
+          } as T);
           return;
         }
 
         if (typeof response === "object" && response !== null && "ok" in response) {
-          resolve(response as SaveSelectionResponse);
+          resolve(response as T);
           return;
         }
 
-        resolve({ ok: false, error: "Couldn't save" });
+        resolve({ ok: false, error: fallbackError } as T);
       });
     } catch {
-      resolve({ ok: false, error: "Reload page to save" });
+      resolve({ ok: false, error: "Reload page to retry" } as T);
     }
   });
+}
+
+function sendSaveSelection(payload: {
+  word: string;
+  context: string;
+  sourceUrl?: string;
+  priority: Priority;
+  translation?: string;
+}): Promise<SaveSelectionResponse> {
+  const message: SaveSelectionMessage = {
+    type: MESSAGE_SAVE_SELECTION,
+    word: payload.word,
+    priority: payload.priority,
+    ...(payload.context ? { context: payload.context } : {}),
+    ...(payload.sourceUrl ? { sourceUrl: payload.sourceUrl } : {}),
+    ...(payload.translation ? { translation: payload.translation } : {}),
+  };
+
+  return sendRuntimeMessage<SaveSelectionResponse>(message, "Couldn't save");
+}
+
+function sendTranslateSelection(payload: {
+  word: string;
+  context: string;
+  sourceUrl?: string;
+}): Promise<TranslateSelectionResponse> {
+  const message: TranslateSelectionMessage = {
+    type: MESSAGE_TRANSLATE_SELECTION,
+    word: payload.word,
+    ...(payload.context ? { context: payload.context } : {}),
+  };
+
+  return sendRuntimeMessage<TranslateSelectionResponse>(message, "Couldn't translate");
 }
 
 if (!window.__vocavaultContentReady) {
@@ -65,5 +88,8 @@ if (!window.__vocavaultContentReady) {
     sendResponse({ ok: true, version: VERSION } satisfies PingResponse);
   });
 
-  mountSelectionChip({ onSave: sendSaveSelection });
+  mountSelectionChip({
+    onSave: sendSaveSelection,
+    onTranslate: sendTranslateSelection,
+  });
 }

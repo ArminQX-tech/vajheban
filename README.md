@@ -42,9 +42,23 @@ To load it: open `chrome://extensions`, enable **Developer mode**, choose
 - `chrome.storage.local` is the source of truth in the extension. The web
   preview falls back to `localStorage`, and tests use an in-memory adapter, so
   every view shares one storage interface.
-- Permissions: `storage` and `contextMenus` (no `host_permissions`). The content
-  script matches `http://*/*` and `https://*/*` so the closed Shadow DOM
-  selection chip can capture words and sentence context on any webpage.
+- Permissions: `storage`, `contextMenus`, plus `host_permissions` for
+  `https://*/*` and localhost so any configured chat-completions endpoint can be
+  reached (keyless MyMemory is the final fallback). The content script matches
+  `http://*/*` and `https://*/*` so the closed Shadow DOM selection chip can
+  capture words and sentence context on any webpage.
+- Automatic translation: saved words go through the ordered list
+  `CHAT_COMPLETIONS_PROVIDERS` in `src/extension/translation.ts` — paste any free
+  OpenAI-compatible endpoint, free model id, and key, highest priority first.
+  Entries with a blank endpoint, model, or key are skipped, then MyMemory runs
+  keyless. Results are cached in the LRU `translation_cache` (3,000 entries,
+  200-char context in the key). If every provider fails or the browser is offline,
+  the word still saves and shows the existing "Needs translation" state.
+- Selection chip: selecting text only shows a compact Translate / Save / Copy
+  popover — never an automatic translation. Translate fetches and shows the
+  meaning inline, Save reuses that result when present, and Copy writes the
+  selection with a brief "Copied" label. Escape, an outside click, or clearing
+  the selection dismisses it.
 - Fonts: the extension bundles self-hosted `@fontsource/dm-sans` and
   `@fontsource/vazirmatn` assets under `dist-extension/assets/` so typography
   works offline under MV3 CSP (`script-src 'self'; object-src 'self'`).

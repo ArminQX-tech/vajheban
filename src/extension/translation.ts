@@ -1,0 +1,420 @@
+import type { StorageArea } from "@/features/vocabulary/storage";
+import { normalizeWord } from "@/features/vocabulary/storage";
+
+import {
+  createTranslationCache,
+  createTranslationCacheKey,
+  type TranslationCache,
+} from "./translation-cache";
+
+/**
+ * VocaVault collects English words and translates them to Persian. The target
+ * is a constant for now; the cache key already includes it so a future language
+ * setting can be threaded through without invalidating entries.
+ */
+export const TRANSLATION_SOURCE_LANGUAGE = "en";
+export const TRANSLATION_TARGET_LANGUAGE = "fa";
+
+const DEFAULT_PROVIDER_TIMEOUT_MS = 6000;
+const MAX_PROMPT_CONTEXT_LENGTH = 300;
+
+export type TranslationProviderRequest = {
+  url: string;
+  init: RequestInit;
+};
+
+export type TranslationRequestInput = {
+  /** Normalized word being translated. */
+  text: string;
+  /** Short sentence the word appeared in, when available. */
+  context?: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  apiKey: string;
+};
+
+export type TranslationProvider = {
+  id: string;
+  label: string;
+  /** Providers that need a key are skipped while their key is blank. */
+  requiresKey?: boolean;
+  apiKey?: string;
+  timeoutMs?: number;
+  buildRequest(input: TranslationRequestInput): TranslationProviderRequest;
+  parseResponse(payload: unknown): string | null;
+};
+
+export type TranslationResult = {
+  translation: string | null;
+  provider: string | null;
+};
+
+export type Translator = {
+  translate(input: { word: string; context?: string; target?: string }): Promise<TranslationResult>;
+};
+
+/**
+ * One free OpenAI-compatible `/chat/completions` endpoint. Different routers
+ * only differ by base URL, model id, and key, so a single shape covers them.
+ */
+export type ChatCompletionsProviderConfig = {
+  /** Free-form name used in logs and returned as `provider`. */
+  id: string;
+  /** Base URL (`https://router.example/v1`) or the full `/chat/completions` URL. */
+  endpoint: string;
+  /** Free model id served by that endpoint, e.g. `meta-llama/llama-3.3-70b-instruct:free`. */
+  model: string;
+  /** Paste the free API key here. No settings UI reads this value. */
+  apiKey: string;
+  /** Optional extra headers (HTTP-Referer, X-Title, api-key, ...). */
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+};
+
+/**
+ * ORDERED chat-completions fallback chain — highest priority first.
+ *
+ * Add as many entries as you like: paste a free router's base URL, free model
+ * id, and key. Entries with a blank `endpoint`, `model`, or `apiKey` are
+ * skipped automatically, so unfilled slots are harmless. The keyless MyMemory
+ * entry always runs last.
+ */
+export const CHAT_COMPLETIONS_PROVIDERS: ChatCompletionsProviderConfig[] = [
+  {
+    id: "nara-glm-flash",
+    endpoint: "",
+    model: "",
+    apiKey: "",
+  },
+  // Add more endpoints here, highest priority first. Blank entries are skipped:
+  // {
+  //   id: "openrouter-free",
+  //   endpoint: "https://openrouter.ai/api/v1",
+  //   model: "meta-llama/llama-3.3-70b-instruct:free",
+  //   apiKey: "",
+  // },
+];
+
+export type CreateTranslatorOptions = {
+  area?: StorageArea;
+  providers?: TranslationProvider[];
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  isOnline?: () => boolean;
+  onError?: (message: string, error: unknown) => void;
+  maxCacheEntries?: number;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 16)),
+    );
+}
+
+/** Turn a router base URL (or full path) into the chat-completions URL. */
+export function buildChatCompletionsUrl(endpoint: string): string {
+  const base = endpoint.trim().replace(/\/+$/, "");
+  if (!base) return "";
+  if (/\/chat\/completions$/i.test(base)) return base;
+  return `${base}/chat/completions`;
+}
+
+/**
+ * Keep the prompt short so free models answer with the meaning only. Context is
+ * optional but helps pick the right sense of the word.
+ */
+export function buildTranslationPrompt(
+  word: string,
+  context?: string,
+): { system: string; user: string } {
+  const trimmedContext = (context ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, MAX_PROMPT_CONTEXT_LENGTH);
+  const system =
+    "You translate English vocabulary into natural Persian (فارسی). " +
+    "Reply with only the Persian meaning of the word as used in the supplied context. " +
+    "No quotes, no transliteration, no explanation, no extra lines.";
+  const user = trimmedContext
+    ? `Word: ${word}\nContext: ${trimmedContext}\nPersian meaning:`
+    : `Word: ${word}\nPersian meaning:`;
+  return { system, user };
+}
+
+/** Models add quotes, labels, or code fences; strip those before caching. */
+export function cleanTranslationText(raw: string): string {
+  let text = raw.replace(/\r\n?/g, "\n").trim();
+
+  const fenced = text.match(/^```[a-z]*\s*([\s\S]*?)\s*```$/i);
+  if (fenced?.[1]) text = fenced[1].trim();
+
+  const firstLine = text
+    .split("\n")
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  if (!firstLine) return "";
+  text = firstLine;
+
+  text = text.replace(
+    /^(?:persian|farsi|meaning|translation|ترجمه|معنی|فارسی)\s*[:：\-–—]\s*/i,
+    "",
+  );
+  text = text.replace(/^["'“”«»‘’]+|["'“”«»‘’]+$/g, "").trim();
+  return text;
+}
+
+function chatCompletionText(payload: unknown): string | null {
+  if (!isRecord(payload)) return null;
+  const choices = payload["choices"];
+  if (!Array.isArray(choices) || !choices.length) return null;
+
+  const first = choices[0];
+  if (!isRecord(first)) return null;
+
+  const message = first["message"];
+  if (!isRecord(message)) return null;
+
+  const content = message["content"];
+  if (typeof content === "string") return asString(content);
+
+  if (Array.isArray(content)) {
+    const parts = content
+      .map((part) => (isRecord(part) ? part["text"] : null))
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0);
+    return parts.length ? parts.join(" ") : null;
+  }
+
+  return null;
+}
+
+function describeEndpoint(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return endpoint;
+  }
+}
+
+/**
+ * Build a chat-completions provider, or `null` when the entry is incomplete.
+ * Blank endpoint/model/apiKey entries are skipped rather than sent as requests.
+ */
+export function createChatCompletionsProvider(
+  config: ChatCompletionsProviderConfig,
+): TranslationProvider | null {
+  const endpoint = config.endpoint.trim();
+  const model = config.model.trim();
+  const apiKey = config.apiKey.trim();
+  if (!endpoint || !model || !apiKey) return null;
+
+  const url = buildChatCompletionsUrl(endpoint);
+  if (!url) return null;
+
+  const id = config.id.trim() || describeEndpoint(endpoint);
+
+  return {
+    id,
+    label: `Chat completions (${id})`,
+    requiresKey: true,
+    apiKey,
+    timeoutMs: config.timeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS,
+    buildRequest: ({ text, context, apiKey: key }) => {
+      const { system, user } = buildTranslationPrompt(text, context);
+      return {
+        url,
+        init: {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${key}`,
+            ...config.headers,
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0,
+            max_tokens: 80,
+            messages: [
+              { role: "system", content: system },
+              { role: "user", content: user },
+            ],
+          }),
+        },
+      };
+    },
+    parseResponse: (payload) => {
+      const content = chatCompletionText(payload);
+      if (!content) return null;
+      return cleanTranslationText(content) || null;
+    },
+  };
+}
+
+/** Keyless final fallback: https://mymemory.translated.net/doc/spec.php */
+const myMemoryProvider: TranslationProvider = {
+  id: "mymemory",
+  label: "MyMemory",
+  requiresKey: false,
+  timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS,
+  buildRequest: ({ text, sourceLanguage, targetLanguage }) => ({
+    url:
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}` +
+      `&langpair=${encodeURIComponent(sourceLanguage)}|${encodeURIComponent(targetLanguage)}`,
+    init: { method: "GET" },
+  }),
+  parseResponse: (payload) => {
+    if (!isRecord(payload)) return null;
+    const responseData = payload["responseData"];
+    if (!isRecord(responseData)) return null;
+    const translated = asString(responseData["translatedText"]);
+    if (!translated) return null;
+    if (
+      /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE|NO QUERY SPECIFIED/i.test(translated)
+    ) {
+      return null;
+    }
+    return translated;
+  },
+};
+
+/**
+ * Resolve the configured entries into the ordered provider chain, dropping
+ * incomplete entries and appending the keyless MyMemory fallback.
+ */
+export function createTranslationProviders(
+  entries: readonly ChatCompletionsProviderConfig[] = CHAT_COMPLETIONS_PROVIDERS,
+): TranslationProvider[] {
+  const providers: TranslationProvider[] = [];
+  for (const entry of entries) {
+    const provider = createChatCompletionsProvider(entry);
+    if (provider) providers.push(provider);
+  }
+  providers.push(myMemoryProvider);
+  return providers;
+}
+
+/** Default chain used by the service worker: configured routers, then MyMemory. */
+export const TRANSLATION_PROVIDERS: TranslationProvider[] = createTranslationProviders();
+
+function defaultIsOnline(): boolean {
+  const nav = (globalThis as { navigator?: { onLine?: boolean } }).navigator;
+  return nav?.onLine !== false;
+}
+
+async function requestTranslation(
+  provider: TranslationProvider,
+  input: TranslationRequestInput,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  const request = provider.buildRequest(input);
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    provider.timeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS,
+  );
+
+  try {
+    const response = await fetchImpl(request.url, { ...request.init, signal: controller.signal });
+    if (!response.ok) {
+      throw new Error(`${provider.label} responded with HTTP ${response.status}`);
+    }
+
+    const payload = (await response.json()) as unknown;
+    const parsed = provider.parseResponse(payload);
+    if (!parsed) return null;
+
+    const cleaned = decodeHtmlEntities(parsed).trim();
+    if (!cleaned) return null;
+    // An echoed word is not a translation; let the next provider try.
+    if (cleaned.toLowerCase() === input.text.toLowerCase()) return null;
+    return cleaned;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * User-transparent translator: cache first, then the ordered provider chain.
+ * Returns `null` instead of throwing so a word can still be saved with the
+ * existing `Needs translation` state.
+ */
+export function createTranslator(options: CreateTranslatorOptions = {}): Translator {
+  const providers = options.providers ?? TRANSLATION_PROVIDERS;
+  const fetchImpl =
+    options.fetchImpl ?? (typeof fetch === "function" ? fetch.bind(globalThis) : undefined);
+  const now = options.now ?? (() => Date.now());
+  const isOnline = options.isOnline ?? defaultIsOnline;
+  const logError =
+    options.onError ??
+    ((message: string, error: unknown) => {
+      console.warn(`[vocavault] ${message}`, error);
+    });
+
+  const cache: TranslationCache | null = options.area
+    ? createTranslationCache({
+        area: options.area,
+        now,
+        ...(options.maxCacheEntries !== undefined ? { maxEntries: options.maxCacheEntries } : {}),
+      })
+    : null;
+
+  return {
+    async translate(input) {
+      const word = normalizeWord(input.word);
+      if (!word) return { translation: null, provider: null };
+
+      const requestedTarget = (input.target ?? TRANSLATION_TARGET_LANGUAGE).trim().toLowerCase();
+      const targetLanguage = requestedTarget || TRANSLATION_TARGET_LANGUAGE;
+      const cacheKey = createTranslationCacheKey(word, input.context, targetLanguage);
+
+      if (cache) {
+        const cached = await cache.get(cacheKey).catch(() => null);
+        if (cached) return { translation: cached, provider: "cache" };
+      }
+
+      if (!isOnline()) return { translation: null, provider: null };
+      if (!fetchImpl) return { translation: null, provider: null };
+
+      for (const provider of providers) {
+        const apiKey = provider.apiKey?.trim() ?? "";
+        if (provider.requiresKey && !apiKey) continue;
+
+        try {
+          const translation = await requestTranslation(
+            provider,
+            {
+              text: word,
+              ...(input.context?.trim() ? { context: input.context } : {}),
+              sourceLanguage: TRANSLATION_SOURCE_LANGUAGE,
+              targetLanguage,
+              apiKey,
+            },
+            fetchImpl,
+          );
+          if (translation) {
+            if (cache) await cache.set(cacheKey, translation).catch(() => {});
+            return { translation, provider: provider.id };
+          }
+        } catch (error) {
+          logError(`translation provider ${provider.id} failed`, error);
+        }
+      }
+
+      return { translation: null, provider: null };
+    },
+  };
+}
