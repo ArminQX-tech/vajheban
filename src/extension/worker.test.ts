@@ -289,6 +289,82 @@ describe("extension worker controller", () => {
     expect(await store.readWords()).toHaveLength(0);
   });
 
+  it("merges optional dictionary metadata into translate responses", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: "تاب‌آوری", provider: "mymemory" }),
+    };
+    const dictionaryLookup = vi.fn().mockResolvedValue({
+      partOfSpeech: "noun",
+      pronunciation: "/rɪˈzɪliəns/",
+      audioUrl: "https://example.com/resilience.mp3",
+    });
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator,
+      dictionaryLookup,
+    });
+
+    const response = await controller.translateSelection({
+      type: MESSAGE_TRANSLATE_SELECTION,
+      word: "Resilience",
+      context: "Her resilience helped.",
+    });
+
+    expect(response).toEqual({
+      ok: true,
+      translation: "تاب‌آوری",
+      partOfSpeech: "noun",
+      pronunciation: "/rɪˈzɪliəns/",
+      audioUrl: "https://example.com/resilience.mp3",
+    });
+    expect(dictionaryLookup).toHaveBeenCalledWith("Resilience");
+    expect(translator.translate).toHaveBeenCalledWith({
+      word: "Resilience",
+      context: "Her resilience helped.",
+    });
+  });
+
+  it("skips dictionary lookup for phrases and tolerates lookup failures", async () => {
+    const store = createVocabularyStore(
+      createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),
+      { seed: [] },
+    );
+    const translator = {
+      translate: vi.fn().mockResolvedValue({ translation: "معنی", provider: "mymemory" }),
+    };
+    const dictionaryLookup = vi.fn().mockRejectedValue(new Error("dictionary offline"));
+    const onError = vi.fn();
+    const controller = createWorkerController({
+      store,
+      action: createMockAction(),
+      translator,
+      dictionaryLookup,
+      onError,
+    });
+
+    await expect(
+      controller.translateSelection({
+        type: MESSAGE_TRANSLATE_SELECTION,
+        word: "two words",
+      }),
+    ).resolves.toEqual({ ok: true, translation: "معنی" });
+    expect(dictionaryLookup).not.toHaveBeenCalled();
+
+    await expect(
+      controller.translateSelection({
+        type: MESSAGE_TRANSLATE_SELECTION,
+        word: "Candor",
+      }),
+    ).resolves.toEqual({ ok: true, translation: "معنی" });
+    expect(dictionaryLookup).toHaveBeenCalledWith("Candor");
+    expect(onError).toHaveBeenCalledWith("could not look up dictionary details", expect.any(Error));
+  });
+
   it("reports no translation when the translator returns nothing", async () => {
     const store = createVocabularyStore(
       createMemoryArea({ [STORAGE_KEYS.meta]: { seeded: true } }),

@@ -282,19 +282,21 @@ web build green.
 - [x] Selection chip actions (no auto-translation on selection): the popover
       shows **Translate** / **Save** / **Copy**. Translate explicitly requests a
       translation (`MESSAGE_TRANSLATE_SELECTION`) and transitions the floating
-      UI into a structured dictionary card with the word, optional POS/IA and
-      audio metadata (omitted when unavailable), Persian translation
-      (`dir="auto"`, `lang="fa"`), framed context sentence, priority choices,
-      Save/Saved, and × / Close / Esc. A subtle in-shadow highlight marks the
-      active word while the card is open and is cleaned up on close. Save
-      forwards that translation so the worker stores it without a second
-      provider request; Copy writes the selection to the clipboard with a brief
-      "Copied" label. Escape, outside clicks, and clearing the selection
-      dismiss the chip.
-- [x] Tests: 111/111 across 13 files — includes dictionary-card transition,
-      optional metadata/audio omission, highlight cleanup on close/Escape,
-      translation chain/cache, worker save/translate flows, extension toggle
-      gating, and export behavior.
+      UI into a structured dictionary card with the word, POS/IPA and dictionary
+      audio from a free single-word lookup (omitted when unavailable), Persian
+      translation (`dir="auto"`, `lang="fa"`), framed context sentence, priority
+      choices, Save/Saved, and × / Close / Esc. The audio button prefers
+      dictionary audio and falls back to `window.speechSynthesis`, hiding when
+      neither is supported. A subtle in-shadow highlight marks the active word
+      while the card is open and is cleaned up on close. Save forwards that
+      translation so the worker stores it without a second provider request;
+      Copy writes the selection to the clipboard with a brief "Copied" label.
+      Escape, outside clicks, and clearing the selection dismiss the chip.
+- [x] Tests: 120/120 across 14 files — includes dictionary parsing/lookup,
+      dictionary-card transition, optional metadata/audio omission, speech
+      synthesis fallback, highlight cleanup on close/Escape, translation
+      chain/cache, worker save/translate flows, extension toggle gating, and
+      export behavior.
 - [x] Verify: `npx tsc --noEmit`, `npm test` (82/82 across 10 files),
       `npm run lint`, `npm run build:extension`.
 

@@ -5,6 +5,7 @@ import {
   STORAGE_KEYS,
 } from "@/features/vocabulary/storage";
 
+import { lookupDictionaryDetails } from "./dictionary";
 import { createTranslator } from "./translation";
 import { createWorkerController } from "./worker";
 
@@ -19,6 +20,7 @@ const translator = createTranslator({
 const controller = createWorkerController({
   store,
   translator,
+  dictionaryLookup: lookupDictionaryDetails,
   action: chrome.action,
   contextMenus: chrome.contextMenus,
 });

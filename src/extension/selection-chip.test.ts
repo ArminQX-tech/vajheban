@@ -49,6 +49,29 @@ function selectWord(word: string): void {
   selection.addRange(range);
 }
 
+function installSpeechSynthesis() {
+  const speak = vi.fn();
+  const cancel = vi.fn();
+  class MockUtterance {
+    text: string;
+    lang = "";
+    constructor(text: string) {
+      this.text = text;
+    }
+  }
+  Object.defineProperty(window, "speechSynthesis", {
+    configurable: true,
+    writable: true,
+    value: { speak, cancel },
+  });
+  Object.defineProperty(window, "SpeechSynthesisUtterance", {
+    configurable: true,
+    writable: true,
+    value: MockUtterance,
+  });
+  return { speak, cancel };
+}
+
 describe("computeChipPosition", () => {
   it("places chip above selection and clamps within viewport", () => {
     expect(
@@ -74,6 +97,16 @@ describe("selection chip (closed Shadow DOM)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    Object.defineProperty(window, "SpeechSynthesisUtterance", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
     document.body.innerHTML = "";
     window.getSelection()?.removeAllRanges();
   });
@@ -663,6 +696,84 @@ describe("selection chip (closed Shadow DOM)", () => {
     );
     expect(shadow.querySelector(".vv-audio")).toBeNull();
     expect(shadow.querySelector(".vv-context-block")?.getAttribute("data-visible")).toBe("true");
+
+    controller.destroy();
+  });
+
+  it("speaks the selected word with speechSynthesis when dictionary audio is unavailable", async () => {
+    const { speak, cancel } = installSpeechSynthesis();
+    const onTranslate = vi.fn().mockResolvedValue({
+      ok: true,
+      translation: "تاب‌آوری",
+      pronunciation: "/rɪˈzɪliəns/",
+    });
+    const { controller, shadow } = mountWithShadow({
+      onSave: vi.fn().mockResolvedValue({ ok: true, added: true }),
+      onTranslate,
+    });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+    (shadow.querySelector(".vv-translate") as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(shadow.querySelector(".vv-chip")?.getAttribute("data-translate")).toBe("ready");
+    });
+
+    const audioBtn = shadow.querySelector(".vv-audio") as HTMLButtonElement;
+    expect(audioBtn).not.toBeNull();
+    audioBtn.click();
+
+    await vi.waitFor(() => {
+      expect(speak).toHaveBeenCalledTimes(1);
+    });
+    const utterance = speak.mock.calls[0]?.[0] as { text: string; lang: string };
+    expect(utterance.text).toBe("resilience");
+    expect(utterance.lang).toBe("en-US");
+    expect(cancel).toHaveBeenCalled();
+
+    (shadow.querySelector(".vv-close") as HTMLButtonElement).click();
+    expect(cancel.mock.calls.length).toBeGreaterThanOrEqual(2);
+
+    controller.destroy();
+  });
+
+  it("falls back to speechSynthesis when dictionary audio playback fails", async () => {
+    const { speak } = installSpeechSynthesis();
+    const pause = vi.fn();
+    const play = vi.fn().mockRejectedValue(new Error("blocked"));
+    class MockAudio {
+      constructor(_src: string) {}
+      play = play;
+      pause = pause;
+    }
+    vi.stubGlobal("Audio", MockAudio);
+
+    const onTranslate = vi.fn().mockResolvedValue({
+      ok: true,
+      translation: "تاب‌آوری",
+      pronunciation: "/rɪˈzɪliəns/",
+      audioUrl: "https://example.com/audio/resilience.mp3",
+    });
+    const { controller, shadow } = mountWithShadow({
+      onSave: vi.fn().mockResolvedValue({ ok: true, added: true }),
+      onTranslate,
+    });
+
+    selectWord("resilience");
+    controller.syncFromSelection();
+    (shadow.querySelector(".vv-translate") as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(shadow.querySelector(".vv-chip")?.getAttribute("data-translate")).toBe("ready");
+    });
+
+    (shadow.querySelector(".vv-audio") as HTMLButtonElement).click();
+
+    await vi.waitFor(() => {
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(speak).toHaveBeenCalledTimes(1);
+    });
 
     controller.destroy();
   });

@@ -1,5 +1,6 @@
 import { normalizeWord, wordsMatch, type VocabularyStore } from "@/features/vocabulary/storage";
 
+import { isSingleWordLookupCandidate, type DictionaryDetails } from "./dictionary";
 import {
   isSaveSelectionMessage,
   isTranslateSelectionMessage,
@@ -68,9 +69,10 @@ export function createWorkerController(deps: {
   action?: WorkerActionApi;
   contextMenus?: WorkerContextMenusApi;
   translator?: WordTranslator;
+  dictionaryLookup?: (word: string) => Promise<DictionaryDetails | null>;
   onError?: (message: string, error: unknown) => void;
 }) {
-  const { store, action, contextMenus, translator } = deps;
+  const { store, action, contextMenus, translator, dictionaryLookup } = deps;
   const logError =
     deps.onError ??
     ((message: string, error: unknown) => {
@@ -130,6 +132,16 @@ export function createWorkerController(deps: {
     }
   };
 
+  const resolveDictionaryDetails = async (word: string): Promise<DictionaryDetails | null> => {
+    if (!dictionaryLookup || !isSingleWordLookupCandidate(word)) return null;
+    try {
+      return await dictionaryLookup(word);
+    } catch (error) {
+      logError("could not look up dictionary details", error);
+      return null;
+    }
+  };
+
   const translateSelection = async (
     input: TranslateSelectionMessage,
   ): Promise<TranslateSelectionResponse> => {
@@ -142,8 +154,17 @@ export function createWorkerController(deps: {
     }
 
     const context = sanitizeContext(input.context);
-    const translation = await resolveTranslation(normalizedWord, context);
-    return { ok: true, translation: translation.trim() ? translation.trim() : null };
+    const [translation, details] = await Promise.all([
+      resolveTranslation(normalizedWord, context),
+      resolveDictionaryDetails(normalizedWord),
+    ]);
+    return {
+      ok: true,
+      translation: translation.trim() ? translation.trim() : null,
+      ...(details?.partOfSpeech ? { partOfSpeech: details.partOfSpeech } : {}),
+      ...(details?.pronunciation ? { pronunciation: details.pronunciation } : {}),
+      ...(details?.audioUrl ? { audioUrl: details.audioUrl } : {}),
+    };
   };
 
   const saveSelection = async (input: SaveSelectionMessage): Promise<SaveSelectionResponse> => {

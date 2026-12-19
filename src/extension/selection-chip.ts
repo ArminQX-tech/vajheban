@@ -540,6 +540,26 @@ function normalizeMetaText(value: unknown): string {
   return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
 }
 
+type PronunciationWindow = Window & {
+  Audio?: typeof Audio;
+  speechSynthesis?: SpeechSynthesis;
+  SpeechSynthesisUtterance?: new (text: string) => SpeechSynthesisUtterance;
+};
+
+function getSpeechSupport(win: Window): {
+  synth: SpeechSynthesis;
+  Utterance: new (text: string) => SpeechSynthesisUtterance;
+} | null {
+  const candidate = win as PronunciationWindow;
+  const synth = candidate.speechSynthesis;
+  const Utterance =
+    candidate.SpeechSynthesisUtterance ??
+    (globalThis as { SpeechSynthesisUtterance?: new (text: string) => SpeechSynthesisUtterance })
+      .SpeechSynthesisUtterance;
+  if (!synth || typeof synth.speak !== "function" || typeof Utterance !== "function") return null;
+  return { synth, Utterance };
+}
+
 export function mountSelectionChip(options: {
   onSave: SaveCaptureFn;
   onTranslate?: TranslateCaptureFn;
@@ -728,6 +748,7 @@ export function mountSelectionChip(options: {
   let audioUrl = "";
   let audioButton: HTMLButtonElement | null = null;
   let audioElement: HTMLAudioElement | null = null;
+  let speechActive = false;
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let selectionTimer: ReturnType<typeof setTimeout> | undefined;
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -749,6 +770,14 @@ export function mountSelectionChip(options: {
   };
 
   const clearAudio = () => {
+    if (speechActive) {
+      speechActive = false;
+      try {
+        (win as PronunciationWindow).speechSynthesis?.cancel?.();
+      } catch {
+        // Speech synthesis cleanup is best-effort.
+      }
+    }
     if (audioElement) {
       try {
         audioElement.pause();
@@ -761,6 +790,55 @@ export function mountSelectionChip(options: {
       audioButton.remove();
       audioButton = null;
     }
+  };
+
+  const speakWord = (word: string): boolean => {
+    const support = getSpeechSupport(win);
+    if (!support || !word.trim()) return false;
+    try {
+      support.synth.cancel?.();
+      const utterance = new support.Utterance(word.trim());
+      utterance.lang = "en-US";
+      utterance.onend = () => {
+        speechActive = false;
+      };
+      utterance.onerror = () => {
+        speechActive = false;
+      };
+      support.synth.speak(utterance);
+      speechActive = true;
+      return true;
+    } catch {
+      speechActive = false;
+      return false;
+    }
+  };
+
+  const playPronunciation = async (url: string | null, word: string): Promise<void> => {
+    if (audioElement) {
+      try {
+        audioElement.pause();
+      } catch {
+        // Ignore pause failures before retrying playback.
+      }
+      audioElement = null;
+    }
+
+    const AudioCtor = (win as PronunciationWindow).Audio;
+    if (url && typeof AudioCtor === "function") {
+      try {
+        const nextAudio = new AudioCtor(url);
+        audioElement = nextAudio;
+        await Promise.resolve(nextAudio.play());
+        return;
+      } catch {
+        audioElement = null;
+      }
+    }
+
+    // Dictionary audio can be unavailable or blocked; fall back to the
+    // browser's built-in speech synthesis for the selected word.
+    speakWord(word);
   };
 
   const clearActiveHighlight = () => {
@@ -886,8 +964,10 @@ export function mountSelectionChip(options: {
 
     clearAudio();
     const url = sanitizeAudioUrl(normalizeMetaText(audioUrl));
-    const AudioCtor = (win as Window & { Audio?: typeof Audio }).Audio;
-    if (url && typeof AudioCtor === "function") {
+    const AudioCtor = (win as PronunciationWindow).Audio;
+    const speechSupport = getSpeechSupport(win);
+    const canPlay = Boolean(url && typeof AudioCtor === "function") || speechSupport !== null;
+    if (canPlay) {
       const button = doc.createElement("button");
       button.type = "button";
       button.className = "vv-audio";
@@ -902,17 +982,7 @@ export function mountSelectionChip(options: {
       button.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        try {
-          if (audioElement) {
-            audioElement.pause();
-            audioElement = null;
-          }
-          const nextAudio = new AudioCtor(url);
-          audioElement = nextAudio;
-          void Promise.resolve(nextAudio.play()).catch(() => {});
-        } catch {
-          // Ignore playback failures; the button is best-effort.
-        }
+        void playPronunciation(url, wordLabel.textContent ?? "");
       });
       audioButton = button;
       pronunciationRow.appendChild(button);
