@@ -5,6 +5,10 @@
 
 [**⬇ Download VocaVault v1.0.0 (vocavault-v1.0.0.zip)**](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
 
+> **Release status / وضعیت انتشار:** GitHub Release `v1.0.0` is published and
+> the download links below are active. / نسخهٔ `v1.0.0` در GitHub منتشر شده و
+> لینک‌های دانلود زیر فعال هستند.
+
 All releases are listed at
 <https://github.com/ArminQX-tech/vajheban/releases>. You can also build the
 shareable `vocavault-v1.0.0.zip` locally with `npm run package:extension`, or
@@ -18,6 +22,119 @@ and export exactly what you choose as CSV, TSV, JSON, or a printable PDF table.
 
 Everything is stored locally in `chrome.storage.local`; there is no account and
 no sync service.
+
+**واژه‌بان (VocaVault)** یک افزونهٔ Chrome (Manifest V3) برای ساخت والت شخصی
+واژگان انگلیسی در حین خواندن وب است: انتخاب واژه همراه با جملهٔ زمینه، ترجمهٔ
+صریح انگلیسی ↔ فارسی در تب **Translator** داشبورد، ویرایش مجموعه، و خروجی
+CSV/TSV/JSON/PDF. همهٔ داده‌ها به‌صورت محلی در `chrome.storage.local` ذخیره
+می‌شوند؛ حساب کاربری یا همگام‌سازی ابری وجود ندارد.
+
+## Manual Installation (نصب دستی روی Chrome)
+
+**Direct download / دانلود مستقیم:**
+[`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
+· [All releases / همهٔ نسخه‌ها](https://github.com/ArminQX-tech/vajheban/releases)
+
+> **Active once published / فعال پس از انتشار:** `v1.0.0` is published, so the
+> download link above is active. / نسخهٔ `v1.0.0` منتشر شده و لینک دانلود بالا
+> فعال است.
+
+### English
+
+1. Download
+   [`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
+   (Chrome / Chromium 120 or newer).
+2. Extract the ZIP to a permanent folder and **keep the extracted folder in
+   place**. `manifest.json` must be at the root of the extracted folder (not
+   nested inside an extra subfolder).
+3. Open `chrome://extensions` in Chrome.
+4. Enable **Developer mode** (top-right toggle).
+5. Click **Load unpacked** and select the extracted folder (the folder that
+   contains `manifest.json`).
+6. Pin VocaVault from the extensions menu and click its toolbar icon to open
+   the compact popup; use **Open full dashboard** for the workspace and the
+   **Translator** tab.
+
+If you built locally, you can select `dist-extension/` in step 5 instead. To
+update a manual install, replace the folder contents with the new release and
+click the reload icon on the VocaVault card in `chrome://extensions`.
+
+### فارسی
+
+۱. فایل
+[`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
+را دانلود کنید (Chrome / Chromium نسخهٔ ۱۲۰ یا جدیدتر).
+
+۲. فایل ZIP را در یک پوشهٔ دائمی از حالت فشرده خارج کنید و **پوشهٔ استخراج‌شده را
+در همان محل نگه دارید**. فایل `manifest.json` باید مستقیماً در ریشهٔ پوشه باشد
+(نه داخل یک زیرپوشهٔ اضافه).
+
+۳. در Chrome آدرس `chrome://extensions` را باز کنید.
+
+۴. گزینهٔ **Developer mode** (حالت توسعه‌دهنده) را در بالای سمت راست روشن کنید.
+
+۵. روی **Load unpacked** (بارگذاری بستهٔ توسعه‌نیافته) کلیک کنید و پوشهٔ
+استخراج‌شده را انتخاب کنید؛ همان پوشه‌ای که `manifest.json` در آن قرار دارد.
+
+۶. افزونهٔ VocaVault را از منوی Extensions پین کنید و با کلیک روی آیکون نوار
+ابزار، پاپ‌آپ فشرده را باز کنید. برای فضای کاری اصلی و تب **Translator**، روی
+**Open full dashboard** بزنید.
+
+اگر افزونه را خودتان به‌صورت محلی ساخته‌اید، در مرحلهٔ ۵ می‌توانید پوشهٔ
+`dist-extension/` را انتخاب کنید. برای به‌روزرسانی نصب دستی، محتویات پوشه را با
+نسخهٔ جدید جایگزین کنید و در `chrome://extensions` روی آیکون بارگذاری مجدد
+(Reload) کارت VocaVault کلیک کنید.
+
+## How to Use (نحوهٔ استفاده)
+
+### English
+
+- **Compact popup:** Click the VocaVault toolbar icon to open the compact popup
+  with the extension power toggle, vault stats, search/filters, and word list.
+  Its footer has **Open full dashboard**, **Export**, and a **GitHub** link to
+  <https://github.com/ArminQX-tech/vajheban>. The translator is not embedded in
+  the popup.
+- **Full Dashboard Translator:** Open **Open full dashboard**, then the
+  **Translator** tab (sidebar or view switcher). Choose **Auto** (detects
+  Persian/Arabic vs. Latin script), **EN → FA**, or **FA → EN**, optionally use
+  **⇄ Swap**, type text, and press **Translate** or `Ctrl`/`Cmd`+`Enter`. Use
+  **Copy**, **Pronounce English**, or **Save to VocaVault** (stores the English
+  word with its Persian meaning). Explicit FA→EN requests are always honored and
+  fall back to MyMemory if the proxy fails.
+- **Selection chip (explicit action):** Highlight an English word or short
+  phrase on any `http://` or `https://` page. A chip appears with **Translate**,
+  **Save**, and **Copy**; nothing is translated automatically on highlight.
+  **Translate** sends the request only after your click, and **Save** stores the
+  word with its sentence context in your vault.
+- **Exports (CSV / TSV / JSON / PDF):** Open **Export** from the popup footer or
+  dashboard, choose formats, optionally filter by priority/translation status,
+  and select the exact words to include. CSV, TSV, and JSON download directly;
+  PDF opens a print-ready table in a tab so you can save it as PDF.
+
+### فارسی
+
+- **پاپ‌آپ فشرده:** با کلیک روی آیکون VocaVault در نوار ابزار، پاپ‌آپ فشرده شامل
+  کلید روشن/خاموش افزونه، آمار والت، جستجو/فیلتر و فهرست واژه‌ها باز می‌شود. در
+  پایین آن **Open full dashboard**، **Export** و لینک **GitHub**
+  (<https://github.com/ArminQX-tech/vajheban>) قرار دارد؛ مترجم داخل پاپ‌آپ نیست.
+- **مترجم در داشبورد کامل (Translator):** روی **Open full dashboard** کلیک کنید و
+  تب **Translator** را از نوار کناری یا نوار جابه‌جایی نماها باز کنید. جهت را روی
+  **Auto** (تشخیص خودکار فارسی/عربی در برابر لاتین)، **EN → FA** یا **FA → EN**
+  بگذارید؛ در صورت نیاز با **⇄** جهت را عوض کنید، متن را وارد کنید و **Translate**
+  یا `Ctrl`/`Cmd`+`Enter` را بزنید. از **Copy**، **Pronounce English** (تلفظ
+  انگلیسی) یا **Save to VocaVault** (ذخیرهٔ واژهٔ انگلیسی همراه با معنی فارسی)
+  استفاده کنید. درخواست صریح FA→EN همیشه انجام می‌شود و در صورت خطای پروکسی از
+  MyMemory استفاده می‌شود.
+- **چیپ انتخاب متن (فقط با اقدام صریح):** یک واژه یا عبارت انگلیسی را در صفحه‌های
+  `http://` یا `https://` هایلایت کنید تا چیپ **Translate / Save / Copy** ظاهر
+  شود. با صرف هایلایت کردن، هیچ ترجمه‌ای خودکار انجام نمی‌شود؛ درخواست ترجمه فقط
+  پس از کلیک روی **Translate** ارسال می‌شود. **Save** واژه را همراه جملهٔ زمینه
+  در والت ذخیره می‌کند.
+- **خروجی‌گیری (CSV / TSV / JSON / PDF):** از پایین پاپ‌آپ یا داشبورد، **Export**
+  را باز کنید. قالب‌ها را انتخاب کنید، در صورت نیاز بر اساس اولویت یا وضعیت
+  ترجمه فیلتر کنید و واژه‌های موردنظر را انتخاب کنید. CSV، TSV و JSON مستقیماً
+  دانلود می‌شوند؛ PDF در یک تب آمادهٔ چاپ باز می‌شود تا آن را به‌صورت PDF ذخیره
+  کنید.
 
 ## What's included in v1.0.0
 
@@ -55,38 +172,12 @@ no sync service.
   [GitHub repository](https://github.com/ArminQX-tech/vajheban) for starring
   the project or reporting issues.
 
-## Setup & installation
+## Setup & build
 
 ### Requirements
 
 - Chrome / Chromium **120 or newer** (Manifest V3)
 - Node.js 20+ and npm (only for building from source)
-
-### Manual Chrome install (Load unpacked)
-
-Use this flow for either the released ZIP from GitHub or the locally built
-`vocavault-v1.0.0.zip`:
-
-1. Obtain `vocavault-v1.0.0.zip`:
-   - **From GitHub Releases:** download
-     [`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
-     or browse
-     [all releases](https://github.com/ArminQX-tech/vajheban/releases).
-   - **From a local build:** run the build commands below;
-     `npm run package:extension` writes `vocavault-v1.0.0.zip` at the repo root.
-2. Extract the ZIP to a permanent folder. The extracted folder must contain
-   `manifest.json` at its root (do not select the ZIP itself).
-3. Open `chrome://extensions` in Chrome.
-4. Enable **Developer mode** (top right).
-5. Click **Load unpacked** and select the extracted folder.
-6. Pin VocaVault from the extensions menu. Click the toolbar icon to open the
-   compact popup; use **Open full dashboard** for the main workspace and the
-   **Translator** tab.
-
-If you skipped zipping, you can select `dist-extension/` directly in step 5.
-To update a manual install, replace the extracted folder contents (or rebuild
-`dist-extension/`) and click the reload icon on the VocaVault card in
-`chrome://extensions`.
 
 ### Build from source
 
@@ -130,61 +221,9 @@ Chrome Web Store Developer Dashboard:
 4. Submit for review. Until the listing is published, use the manual ZIP
    install above.
 
-## Usage guide
-
-### Selection chip (webpages)
-
-1. Highlight an English word or short phrase on any `http://` or `https://`
-   page.
-2. A compact chip appears near the selection with **Translate**, **Save**, and
-   **Copy**. Nothing is translated automatically on selection.
-3. **Translate** explicitly requests a translation and opens a dictionary-style
-   card with the word, pronunciation/audio when available, Persian meaning,
-   and sentence context.
-4. **Save** stores the word (with its context and translation, if fetched) in
-   your vault. **Copy** copies the selected text.
-5. Press `Esc`, click outside, or clear the selection to dismiss the card.
-6. To pause capture on all pages, switch off the extension toggle in the popup
-   or dashboard header.
-
-### Translator (dashboard workspace)
-
-1. Click the VocaVault toolbar icon, then **Open full dashboard**.
-2. Open the **Translator** tab in the sidebar or the dashboard view switcher.
-3. Type or paste English or Persian text into the translator box.
-4. Choose a direction: **Auto** (detects Persian/Arabic vs. Latin script),
-   **EN → FA**, or **FA → EN**. Use **⇄** to swap direction and any existing
-   input/output.
-5. Press **Translate** or `Ctrl`/`Cmd`+`Enter`.
-6. In the result row, use **Copy**, **Pronounce English** (shown when English
-   text is available), or **Save to VocaVault** (stores the English word with
-   its Persian meaning).
-
-### Dashboard
-
-- Open **Open full dashboard** in the popup.
-- Search words, filter by priority, mark favorites, sort the list, and click a
-  word to edit its translation, part of speech, context sentence, priority, or
-  source link.
-- Deleting a word shows an Undo toast.
-- Use the settings button for audio pronunciation; the header pill toggles page
-  capture on/off.
-- The popup stays compact: toggle, vault stats, search/filters, word list, and
-  footer actions only.
-
-### Exports (CSV / TSV / JSON / PDF)
-
-1. Open **Export** from the popup footer or the dashboard.
-2. Pick one or more formats: CSV (UTF-8 BOM, RFC 4180), TSV, JSON, or PDF.
-3. Optionally filter by priority/translation status and select the exact words
-   to include (or use **Select all filtered** / **Select all words**).
-4. Click download. CSV, TSV, and JSON save directly; PDF opens a print-ready
-   table in a dedicated tab so you can save it as PDF.
-
-All formats share the columns: Word, Translation, Context Sentence, Part of
-Speech, Priority, Status, Source URL, Created At.
-
 ## Privacy & anonymous analytics
+
+### English
 
 - **Local-first vault.** Words, settings, translation cache, and your install
   ID live in `chrome.storage.local` on your device. The web preview falls back
@@ -210,6 +249,23 @@ Speech, Priority, Status, Source URL, Created At.
   action), and HTTPS host access for translation endpoints and optional
   dictionary lookups. Content scripts run on `http://*/*` and `https://*/*` to
   show the selection chip.
+
+### فارسی
+
+- **ذخیره‌سازی محلی:** واژه‌ها، تنظیمات، حافظهٔ ترجمه و شناسهٔ نصب فقط در
+  `chrome.storage.local` روی دستگاه شما ذخیره می‌شوند؛ حساب کاربری یا
+  همگام‌سازی ابری وجود ندارد.
+- **ترجمه فقط با اقدام صریح:** باز کردن پاپ‌آپ یا داشبورد، یا فقط هایلایت کردن
+  متن، هیچ داده‌ای ارسال نمی‌کند. متن فقط زمانی که **Translate** را بزنید (یا
+  همراه ترجمه ذخیره کنید) به Cloudflare Worker یا MyMemory فرستاده می‌شود.
+- **شناسهٔ ناشناس نصب (`installId`):** یک UUID v4 تصادفی به‌صورت محلی با کلید
+  `vocavault.installId.v1` ساخته می‌شود و در هدر `X-Client-Id` همراه درخواست‌های
+  ترجمه به Cloudflare Worker ارسال می‌شود؛ هیچ اطلاعات شخصی ندارد.
+- **آمار در Cloudflare KV (`ANALYTICS_KV`):** Worker به‌صورت اختیاری فقط شمارش
+  روزانهٔ درخواست‌ها و شناسه‌های ناشناس نصب را در `ANALYTICS_KV` نگه می‌دارد؛ این
+  کلیدها پس از **۳۵ روز** (35-day TTL) منقضی می‌شوند.
+- **بدون PII:** هیچ اطلاعات شخصی (PII)، تاریخچهٔ مرور، تبلیغات یا ردیاب شخص ثالث
+  جمع‌آوری نمی‌شود.
 
 ## Development & repository
 
