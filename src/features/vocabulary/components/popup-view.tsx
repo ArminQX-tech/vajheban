@@ -15,6 +15,9 @@ import { Logo } from "./logo";
 import { PriorityBadge } from "./priority-badge";
 import { SearchBox } from "./search-box";
 
+/** Actual GitHub repository (source of `git remote get-url origin`). */
+export const REPOSITORY_URL = "https://github.com/ArminQX-tech/vajheban";
+
 type PopupProps = {
   vault: VocabularyVault;
   query: string;
@@ -179,6 +182,17 @@ export function ExtensionPopup({
             Open full dashboard
             <ExternalLink />
           </Button>
+          <a
+            className="popup-repo-link"
+            href={REPOSITORY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Star VocaVault on GitHub or report an issue"
+            aria-label="VocaVault on GitHub (star or report an issue)"
+          >
+            <Star size={11} />
+            GitHub
+          </a>
           <Button size="sm" onClick={() => setExportOpen(true)}>
             <Download />
             Export

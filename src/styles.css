@@ -1132,6 +1132,172 @@ h1 {
 .popup-bottom button svg {
   width: 12px;
 }
+.popup-repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted-foreground);
+  text-decoration: none;
+  white-space: nowrap;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.popup-repo-link:hover,
+.popup-repo-link:focus-visible {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+/* Translator workspace --------------------------------------------------- */
+.translator-view {
+  max-width: 960px;
+  padding-bottom: 64px;
+}
+.translator-label {
+  white-space: nowrap;
+}
+.quick-translator {
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+  box-shadow: var(--vault-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.qt-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.qt-header > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--primary);
+}
+.qt-direction-select {
+  height: 34px;
+  font-size: 12px;
+  padding: 0 10px;
+  margin-left: auto;
+  min-width: 150px;
+}
+.qt-swap {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.qt-swap svg {
+  width: 15px;
+  height: 15px;
+}
+.qt-input-container {
+  position: relative;
+}
+.qt-input {
+  min-height: 120px;
+  max-height: 260px;
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 12px 38px 12px 14px;
+  resize: vertical;
+  background: var(--background);
+}
+.qt-clear {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  opacity: 0.6;
+}
+.qt-clear:hover {
+  opacity: 1;
+}
+.qt-clear svg {
+  width: 14px;
+  height: 14px;
+}
+.qt-translate-btn {
+  align-self: flex-start;
+  font-size: 13px;
+  height: 38px;
+  padding: 0 18px;
+  gap: 8px;
+}
+.qt-translate-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.qt-shortcut {
+  font-size: 10px;
+  opacity: 0.7;
+  margin-left: 6px;
+}
+.qt-output {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.qt-output-text {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.65;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.qt-output-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.qt-output-actions button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.qt-output-actions button svg {
+  width: 15px;
+  height: 15px;
+}
+.translator-note {
+  margin-top: 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.translator-note strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .quick-translator {
+    padding: 16px;
+  }
+  .qt-header {
+    flex-wrap: wrap;
+  }
+  .qt-direction-select {
+    min-width: 130px;
+  }
+  .qt-output {
+    flex-direction: column;
+  }
+  .qt-output-actions {
+    align-self: flex-end;
+  }
+}
 .stage-caption {
   font-size: 10px;
   color: var(--muted-foreground);
@@ -1648,6 +1814,33 @@ h1 {
 .settings-browser-note code {
   font-family: inherit;
   color: var(--foreground);
+}
+.settings-section {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-label {
+  display: block;
+  margin-bottom: 10px;
+}
+.settings-label strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.settings-label small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+}
+.settings-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-input {
+  flex: 1;
+  font-size: 12px;
 }
 .detail-word {
   font-size: 27px;

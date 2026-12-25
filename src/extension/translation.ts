@@ -98,12 +98,18 @@ export const CHAT_COMPLETIONS_PROVIDERS: ChatCompletionsProviderConfig[] = [
 export type CreateTranslatorOptions = {
   area?: StorageArea;
   providers?: TranslationProvider[];
+  /** Read settings from storage on each translate call to pick up proxy URL changes. */
+  settingsReader?: () => Promise<{ apiKey?: string; proxyUrl?: string }>;
   fetchImpl?: typeof fetch;
   now?: () => number;
   isOnline?: () => boolean;
   onError?: (message: string, error: unknown) => void;
   maxCacheEntries?: number;
 };
+
+/** Default proxy URL for the deployed Cloudflare Worker. */
+export const DEFAULT_TRANSLATION_PROXY_URL =
+  "https://vocavault-translate-proxy.vocavault-proxy.workers.dev";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -292,17 +298,110 @@ const myMemoryProvider: TranslationProvider = {
 };
 
 /**
- * Resolve the configured entries into the ordered provider chain, dropping
- * incomplete entries and appending the keyless MyMemory fallback.
+ * Translation proxy provider. Sends requests to a server-side proxy that holds
+ * the real API key. The proxy endpoint is configured via settings; this avoids
+ * embedding sensitive keys in the extension bundle.
+ *
+ * @param proxyUrl - Base URL of the proxy (e.g., https://vocavault-translate-proxy.workers.dev)
+ * @param clientId - Optional anonymous install ID sent as X-Client-Id for privacy-friendly analytics
+ */
+export function createProxyProvider(
+  proxyUrl: string,
+  clientId?: string,
+): TranslationProvider | null {
+  const url = proxyUrl.trim();
+  if (!url) return null;
+
+  // Normalize URL — ensure it ends with /api/translate
+  const normalized = url.replace(/\/+$/, "");
+  const endpoint = normalized.endsWith("/api/translate")
+    ? normalized
+    : `${normalized}/api/translate`;
+
+  return {
+    id: "proxy",
+    label: `Proxy (${new URL(endpoint).host})`,
+    requiresKey: false, // key is on server side
+    timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS * 2, // allow proxy + upstream time
+    buildRequest: ({ text, context, sourceLanguage, targetLanguage }) => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      // Add anonymous client ID for usage analytics (no personal data)
+      if (clientId) {
+        headers["X-Client-Id"] = clientId;
+      }
+      return {
+        url: endpoint,
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            text,
+            context: context ?? undefined,
+            sourceLang: sourceLanguage,
+            targetLang: targetLanguage,
+          }),
+        },
+      };
+    },
+    parseResponse: (payload) => {
+      if (!isRecord(payload)) return null;
+      const translation = asString(payload["translation"]);
+      return translation ?? null;
+    },
+  };
+}
+
+/**
+ * Settings-based translation provider options.
+ */
+export type TranslationProviderSettings = {
+  /** User-provided BYOK API key for direct calls (highest priority). */
+  apiKey?: string;
+  /** Proxy endpoint URL (second priority after BYOK). */
+  proxyUrl?: string;
+  /** Anonymous install ID for privacy-friendly analytics (sent as X-Client-Id). */
+  clientId?: string;
+};
+
+/**
+ * Resolve the configured entries into the ordered provider chain:
+ * 1. User BYOK key (if set) — creates a direct chat-completions provider
+ * 2. Proxy endpoint (if set) — server-side API key
+ * 3. Configured CHAT_COMPLETIONS_PROVIDERS entries
+ * 4. Keyless MyMemory fallback (always last)
  */
 export function createTranslationProviders(
   entries: readonly ChatCompletionsProviderConfig[] = CHAT_COMPLETIONS_PROVIDERS,
+  settings?: TranslationProviderSettings,
 ): TranslationProvider[] {
   const providers: TranslationProvider[] = [];
+
+  // 1. BYOK direct provider (highest priority)
+  if (settings?.apiKey?.trim()) {
+    const byokProvider = createChatCompletionsProvider({
+      id: "byok-direct",
+      endpoint: "https://api.nfrp.io/v1",
+      model: "glm-4-flash",
+      apiKey: settings.apiKey.trim(),
+    });
+    if (byokProvider) providers.push(byokProvider);
+  }
+
+  // 2. Proxy endpoint (second priority)
+  if (settings?.proxyUrl?.trim()) {
+    const proxyProvider = createProxyProvider(settings.proxyUrl, settings.clientId);
+    if (proxyProvider) providers.push(proxyProvider);
+  }
+
+  // 3. Configured entries from code
   for (const entry of entries) {
     const provider = createChatCompletionsProvider(entry);
     if (provider) providers.push(provider);
   }
+
+  // 4. Keyless fallback
   providers.push(myMemoryProvider);
   return providers;
 }
@@ -351,9 +450,13 @@ async function requestTranslation(
  * User-transparent translator: cache first, then the ordered provider chain.
  * Returns `null` instead of throwing so a word can still be saved with the
  * existing `Needs translation` state.
+ *
+ * When `settingsReader` is provided, reads proxy URL and BYOK key from storage
+ * on each call, allowing dynamic configuration without restarting the worker.
  */
 export function createTranslator(options: CreateTranslatorOptions = {}): Translator {
-  const providers = options.providers ?? TRANSLATION_PROVIDERS;
+  const staticProviders = options.providers ?? TRANSLATION_PROVIDERS;
+  const settingsReader = options.settingsReader;
   const fetchImpl =
     options.fetchImpl ?? (typeof fetch === "function" ? fetch.bind(globalThis) : undefined);
   const now = options.now ?? (() => Date.now());
@@ -388,6 +491,17 @@ export function createTranslator(options: CreateTranslatorOptions = {}): Transla
 
       if (!isOnline()) return { translation: null, provider: null };
       if (!fetchImpl) return { translation: null, provider: null };
+
+      // Read settings dynamically to pick up proxy URL changes
+      let providers = staticProviders;
+      if (settingsReader) {
+        try {
+          const settings = await settingsReader();
+          providers = createTranslationProviders(CHAT_COMPLETIONS_PROVIDERS, settings);
+        } catch {
+          // Fall back to static providers on settings read failure
+        }
+      }
 
       for (const provider of providers) {
         const apiKey = provider.apiKey?.trim() ?? "";

@@ -33,6 +33,7 @@ export type VocabularyVault = {
   setPriority: (id: string, priority: Priority) => Promise<void>;
   setAudioEnabled: (enabled: boolean) => Promise<void>;
   setExtensionEnabled: (enabled: boolean) => Promise<void>;
+  setTranslationProxyUrl: (url: string) => Promise<void>;
   reload: () => Promise<void>;
 };
 
@@ -269,6 +270,21 @@ export function useVocabulary(): VocabularyVault {
     [setBooleanSetting],
   );
 
+  const setTranslationProxyUrl = useCallback(
+    async (url: string) => {
+      refreshSeqRef.current += 1;
+      setSettings((current) => ({ ...current, translationProxyUrl: url }));
+      try {
+        const store = ensureStore();
+        const current = await store.readSettings();
+        await store.writeSettings({ ...current, translationProxyUrl: url });
+      } catch (error) {
+        reportError(error);
+      }
+    },
+    [ensureStore, reportError],
+  );
+
   const reload = useCallback(async () => {
     if (status !== "ready") {
       await loadVault();
@@ -291,6 +307,7 @@ export function useVocabulary(): VocabularyVault {
       setPriority,
       setAudioEnabled,
       setExtensionEnabled,
+      setTranslationProxyUrl,
       reload,
     }),
     [
@@ -306,6 +323,7 @@ export function useVocabulary(): VocabularyVault {
       setPriority,
       setAudioEnabled,
       setExtensionEnabled,
+      setTranslationProxyUrl,
       reload,
     ],
   );

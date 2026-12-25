@@ -125,4 +125,27 @@ describe("PopupApp loading and empty states", () => {
       "false",
     );
   });
+
+  it("renders a compact footer link to the GitHub repository", async () => {
+    installChromeStorage();
+
+    render(<PopupApp />);
+    const link = await screen.findByRole("link", {
+      name: "VocaVault on GitHub (star or report an issue)",
+    });
+    expect(link).toHaveAttribute("href", "https://github.com/ArminQX-tech/vajheban");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("keeps the popup focused without embedding the Translator", async () => {
+    installChromeStorage();
+
+    render(<PopupApp />);
+    expect(await screen.findByText("Serendipity")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Text to translate")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Translate" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open full dashboard/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Export/i })).toBeInTheDocument();
+  });
 });

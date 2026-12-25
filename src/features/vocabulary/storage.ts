@@ -10,17 +10,31 @@ export const STORAGE_KEYS = {
   meta: "vocavault.meta.v1",
   /** Ephemeral handoff payload for the extension print tab (not vault data). */
   print: "vocavault.print.v1",
+  /** Anonymous install ID for privacy-friendly usage analytics. */
+  installId: "vocavault.installId.v1",
 } as const;
 
 export type Settings = {
   audioEnabled: boolean;
   /** When false the content script hides its selection chip and ignores page actions. */
   extensionEnabled: boolean;
+  /**
+   * User-provided BYOK API key for direct translation (highest priority).
+   * Never persisted to code — stored only in chrome.storage / localStorage.
+   */
+  translationApiKey?: string;
+  /**
+   * Proxy endpoint URL for secure translation through a server-side proxy.
+   * Falls back to the keyless MyMemory provider when blank.
+   */
+  translationProxyUrl?: string;
 };
 
 export const defaultSettings: Settings = {
   audioEnabled: true,
   extensionEnabled: true,
+  translationApiKey: "",
+  translationProxyUrl: "",
 };
 
 /** Minimal async key/value area shared by chrome.storage.local and localStorage. */
@@ -258,6 +272,14 @@ export function parseSettings(value: unknown): Settings {
       typeof candidate["extensionEnabled"] === "boolean"
         ? candidate["extensionEnabled"]
         : defaultSettings.extensionEnabled,
+    translationApiKey:
+      typeof candidate["translationApiKey"] === "string"
+        ? candidate["translationApiKey"]
+        : (defaultSettings.translationApiKey ?? ""),
+    translationProxyUrl:
+      typeof candidate["translationProxyUrl"] === "string"
+        ? candidate["translationProxyUrl"]
+        : (defaultSettings.translationProxyUrl ?? ""),
   };
 }
 
@@ -400,4 +422,41 @@ export function createVocabularyStore(area: StorageArea, options: SeedOptions = 
     setFavorite,
     setPriority,
   };
+}
+
+// ----------------------------------------------------------------------------
+// Anonymous Install ID (for privacy-friendly analytics)
+// ----------------------------------------------------------------------------
+
+/**
+ * Generate a random UUID v4.
+ */
+function generateUUID(): string {
+  // Use crypto.randomUUID if available (modern browsers/workers)
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  // Fallback for older environments
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/**
+ * Get or create a persistent anonymous install ID.
+ * This ID is generated once on first use and persisted in storage.
+ * It contains no personal data — just a random UUID for counting unique installs.
+ */
+export async function getOrCreateInstallId(area: StorageArea): Promise<string> {
+  const key = STORAGE_KEYS.installId;
+  const result = await area.get([key]);
+  const existing = result[key];
+  if (existing && typeof existing === "string" && existing.length > 0) {
+    return existing;
+  }
+  const newId = generateUUID();
+  await area.set({ [key]: newId });
+  return newId;
 }

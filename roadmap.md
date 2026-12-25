@@ -1,6 +1,7 @@
 # VocaVault
 
 ## Shipped (UI prototype)
+
 - [x] Build dashboard with search, sorting, priority filtering, favorites, and deletion.
 - [x] Build simulated extension popup and floating selection tooltip.
 - [x] Add vocabulary export modal and working TSV, CSV, and JSON downloads.
@@ -8,6 +9,7 @@
 - [x] Verify all views and exports on desktop and mobile.
 
 ## Chrome Extension (Manifest V3)
+
 - [x] **Step 1 — Repo hygiene:** `.gitattributes` (LF checkout), ignore `dist-extension/`, document the extension build.
 - [x] **Step 2 — Storage layer:** `chrome.storage.local` adapter with `localStorage` fallback, seed sample words once behind a versioned flag, shared vocabulary repository + sync hook, split the workspace into shared view components.
 - [x] **Step 3 — Static SPA + MV3:** `vite.config.extension.ts`, `manifest.json`, popup and dashboard pages, ESM service worker, icons, `scripts/validate-extension.mjs`.
