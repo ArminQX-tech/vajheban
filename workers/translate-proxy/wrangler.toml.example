@@ -16,10 +16,10 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 # Model served by the upstream endpoint
-NARA_ROUTER_MODEL = "glm-4-flash"
+NARA_ROUTER_MODEL = "glm-5.3-flash-free"
 
 # Base URL (default shown; override if using a different router)
-NARA_ROUTER_ENDPOINT = "https://api.nfrp.io/v1"
+NARA_ROUTER_ENDPOINT = "https://router.bynara.id/v1"
 
 # Comma-separated allowed origins (required for CORS).
 # Include your extension ID and any dev origins.
