@@ -22,7 +22,8 @@ target and must keep working; this skill only covers `dist-extension/`.
 ## 1. Build
 
 ```sh
-npm run build:extension
+npm run build:extension    # build dist-extension/ + run static validation
+npm run package:extension  # build + validate + create vocavault-v<version>.zip
 ```
 
 The script runs the Vite pages build, the separate content-script build, and

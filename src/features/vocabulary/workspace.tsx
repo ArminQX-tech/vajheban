@@ -19,13 +19,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { DashboardView } from "./components/dashboard-view";
 import { ExportDialog } from "./components/export-dialog";
+import { ExtensionToggle } from "./components/extension-toggle";
 import { Logo } from "./components/logo";
 import { PopupView } from "./components/popup-view";
 import { SelectionPreview } from "./components/selection-preview";
 import { SettingsDialog } from "./components/settings-dialog";
-import { downloadVocabularyExport, type ExportFormat } from "./export-download";
 import { useVocabulary } from "./use-vocabulary";
-import type { Priority, Vocabulary } from "./vocabulary";
+import type { Priority } from "./vocabulary";
 
 type View = "dashboard" | "popup" | "tooltip";
 
@@ -50,9 +50,7 @@ export function VocabularyWorkspace() {
   const [tooltipOpen, setTooltipOpen] = useState(true);
 
   const words = vault.words;
-  const exportWords: Vocabulary[] = checked.length
-    ? words.filter((word) => checked.includes(word.id))
-    : words;
+  const activeChecked = checked.filter((id) => words.some((word) => word.id === id));
 
   const toggleTag = (tag: Priority) =>
     setTags((current) =>
@@ -87,11 +85,6 @@ export function VocabularyWorkspace() {
     utterance.lang = "en-US";
     utterance.rate = 0.85;
     window.speechSynthesis.speak(utterance);
-  };
-
-  const download = (format: ExportFormat) => {
-    downloadVocabularyExport(exportWords, format);
-    toast.success(`${exportWords.length} words exported`);
   };
 
   const openDashboard = () => changeView("dashboard");
@@ -198,6 +191,11 @@ export function VocabularyWorkspace() {
                 {storageLabel(vault.storageKind, vault.status)}
               </span>
               <div className="avatar small">A</div>
+              <ExtensionToggle
+                enabled={vault.settings.extensionEnabled}
+                onToggle={(enabled) => void vault.setExtensionEnabled(enabled)}
+                disabled={vault.status !== "ready"}
+              />
             </div>
           </header>
 
@@ -277,8 +275,6 @@ export function VocabularyWorkspace() {
                 onOpenDashboard={openDashboard}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onSpeak={speak}
-                onDownload={download}
-                onOpenExport={() => setExportOpen(true)}
               />
             )}
 
@@ -296,9 +292,8 @@ export function VocabularyWorkspace() {
         <ExportDialog
           open={exportOpen}
           onOpenChange={setExportOpen}
-          words={exportWords}
-          selectedCount={checked.length}
-          onDownload={download}
+          words={words}
+          initialSelectedIds={activeChecked}
         />
 
         <SettingsDialog

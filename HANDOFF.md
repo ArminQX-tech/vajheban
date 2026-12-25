@@ -29,7 +29,7 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   Both builds render the same components; do not fork the UI.
 - Scripts: `dev:extension`, `build:extension` (pages + content + validator),
   `build:extension:pages`, `build:extension:content`, `icons`,
-  `validate:extension`, `build:all`.
+  `validate:extension`, `package:extension`, `build:all`.
 
 ### Storage
 - One adapter interface with three implementations:
@@ -41,17 +41,21 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   `vocavault.meta.v1`. Bump the suffix and add a migration when the shape changes.
 - Sample words are seeded **once** behind `meta.seeded === true`, so a user who
   deletes everything keeps an empty vault.
-- No translation API. Captured words (step 4) are saved with an empty
-  `translation` and surface a "Needs translation" state; the detail dialog edits
-  translation / POS / context / source in place.
+- Automatic translation: captured words go through the ordered fallback chain in
+  `src/extension/translation.ts` (custom OpenAI-compatible chat-completions
+  entries, then keyless MyMemory) with an LRU `translation_cache` in
+  `chrome.storage.local`. When every provider fails or the browser is offline,
+  the word is still saved with an empty `translation` and the existing
+  "Needs translation" state; the detail dialog edits translation / POS / context /
+  source in place.
 
 ### Content script (step 4)
 - Vanilla DOM + **closed Shadow DOM** chip, its own small CSS (no Tailwind
   injected into host pages). Saves through
   `chrome.runtime.sendMessage` → service worker → `chrome.storage.local`.
 - Broad host match (`http://*/*`, `https://*/*`) is accepted for the chip UX.
-  Permissions stay `storage` (+ `contextMenus`); no `host_permissions` beyond the
-  content-script matches.
+  Permissions stay `storage` (+ `contextMenus`); `host_permissions` covers
+  `https://*/*` plus localhost so any configured chat-completions endpoint works.
 
 ---
 
@@ -64,7 +68,8 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
 | `.opencode/skills/mv3-builder/SKILL.md` | Build + validate workflow for `dist-extension/`: static checks, Playwright smoke test, manual load-unpacked checklist, failure triage. |
 | `roadmap.md` | Phase checklist (mirrors section 3 below). |
 | `.gitattributes` | `* text=auto eol=lf`; binaries for ico/png/webp/woff2/zip. |
-| `scripts/validate-extension.mjs` | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, icon, content-script-format, or storage-key failures. |
+| `scripts/validate-extension.mjs` | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, font, icon, content-script-format, or storage-key failures. |
+| `scripts/package-extension.mjs` | Deterministic zero-dependency packager writing `vocavault-v<version>.zip` from `dist-extension/`. |
 | `scripts/make-icons.mjs` | Deterministic PNG icon generator (no dependencies). Placeholder art lives in `src/extension/public/icons/`. |
 
 ### Verification commands
@@ -73,6 +78,7 @@ npx tsc --noEmit          # typecheck
 npm test                  # vitest (jsdom)
 npm run build             # TanStack Start web build (.output/)
 npm run build:extension   # dist-extension/ + validator
+npm run package:extension # build:extension + vocavault-v<version>.zip
 npm run dev               # web preview
 npm run dev:extension     # popup/dashboard in a normal tab
 npm run validate:extension # static checks only
@@ -151,7 +157,7 @@ web build green.
       page chunks under `assets/`.
 - [x] `vite.config.extension-content.ts`: IIFE `content.js`, `emptyOutDir: false`,
       `publicDir: false` (otherwise the web preview's favicon/robots.txt leak
-      into the extension output).
+      into the extension output), and `@` path alias matching `tsconfig.json`.
 - [x] `manifest.json`: MV3, `action.default_popup`, `options_ui` → `index.html`,
       ESM service worker, `permissions: ["storage", "contextMenus"]`, explicit
       `script-src 'self'` CSP, `content_scripts` on http/https (step 4 adds the
@@ -185,9 +191,154 @@ web build green.
       active, add/favorite/delete a word, reload the extension, and confirm the
       state survives through `chrome.storage.local` (see §4).
 
-### Later (not started)
-- Step 4 — content-script selection chip + sentence extraction + save via worker.
-- Step 5 — self-hosted fonts, loading/empty states, permission review, release zip.
+### Step 4 — Content-script selection chip — **DONE**
+- [x] Audit & harden Steps 1–3 before Step 4:
+      - `storage.ts`: serialize read-modify-write store operations via a
+        per-store queue to prevent concurrent clobbering; normalize malformed
+        stored records and restrict `sourceUrl` to `http:` / `https:`.
+      - `use-vocabulary.ts`: defer `resolveStorageArea()` out of render into
+        `useEffect` (true SSR render purity), add monotonic refresh sequencing,
+        and make `reload()` retry full seeding/load when `status === "error"`.
+      - `PopupApp.tsx`: render an explicit `"error"` state with a `"Try again"`
+        action calling `vault.reload()`.
+      - `dashboard-view.tsx` & `detail-dialog.tsx`: store `detailId` instead of
+        a stale `Vocabulary` snapshot, preserve unsaved text edits across
+        priority clicks, and filter `checked` IDs against live words.
+      - `vite.config.extension-content.ts`: add `@` alias to match
+        `vite.config.extension.ts` and `tsconfig.json`.
+- [x] `src/extension/selection-context.ts`: validate selection candidates
+      (ignore editable targets, non-letter selections, and paragraph-length
+      ranges) and extract the surrounding sentence cleanly using DOM-mapped
+      offsets, abbreviation/decimal guards, inline markup support, and centered
+      clamping for long sentences.
+- [x] `src/extension/selection-chip.ts` + `src/extension/content.ts`: mount a
+      closed Shadow DOM (`mode: "closed"`) chip with self-contained inline CSS,
+      viewport-clamped positioning, `mousedown` selection preservation,
+      `"Saving…"` / `"Saved"` / `"Already saved"` / error states, and Escape /
+      outside-click / scroll dismissal while keeping `MESSAGE_PING` and the
+      double-injection guard intact.
+- [x] `src/extension/worker.ts` + `src/extension/background.ts` +
+      `src/extension/messages.ts`: save captured selections through the worker
+      with `ensureSeeded()`, word/context/URL sanitization, case-insensitive
+      deduplication, empty `translation` (`Needs translation` fallback), and
+      debounced green/muted/red badge feedback (`✓` / `!`) on both runtime
+      messages and context-menu clicks.
+- [x] Tests & verification: 46/46 Vitest tests passing across 7 files
+      (`storage.test.ts`, `workspace.test.tsx`, `vocabulary.test.ts`,
+      `app-routing.test.tsx`, `selection-context.test.ts`, `worker.test.ts`,
+      `selection-chip.test.ts`); `npx tsc --noEmit`, `npm run lint`,
+      `npm run build`, `npm run build:extension`, and `npm run validate:extension`
+      all green.
+- [ ] **Local-only check (required before calling Step 4 verified in Chrome):**
+      load `dist-extension/` unpacked in Chrome, highlight a word on an
+      `https://` page, verify the closed Shadow DOM chip saves the word +
+      sentence context with badge feedback and updates the popup/dashboard
+      showing `Needs translation`.
+
+### Step 5 — Polish, self-hosted fonts, & release packaging — **DONE**
+- [x] Self-hosted fonts (`@fontsource/dm-sans` 400–700 + `@fontsource/vazirmatn`
+      400–600): imported directly in `main-popup.tsx` and `main-dashboard.tsx`
+      so the extension works offline under MV3 CSP without modifying
+      `vite.config.ts` or the web preview.
+- [x] Loading & empty states: polished `PopupApp.tsx` + `popup.css` loading and
+      error views with `<Logo compact />` and spacing; differentiated empty-vault
+      vs filtered-empty states in `popup-view.tsx` (with `Reset filters`) and
+      `dashboard-view.tsx` (with `Capture a word` when empty vs `Reset filters`
+      when filtered); verified with `src/extension/popup-app.test.tsx`.
+- [x] Permission & static validation review: confirmed `manifest.json` keeps
+      minimal base permissions `["storage", "contextMenus"]`, explicit
+      `script-src 'self'; object-src 'self'` CSP, and translation `host_permissions`
+      (wildcard HTTPS + localhost from Step 6); updated
+      `scripts/validate-extension.mjs` to enforce bundled `.woff2` font assets.
+- [x] Release packaging & docs: added zero-dependency
+      `scripts/package-extension.mjs` and `npm run package:extension` emitting
+      `vocavault-v0.1.0.zip` (49 files, verified with `python -m zipfile -t`);
+      updated `README.md`, `AGENTS.md`, `roadmap.md`, `HANDOFF.md`, and
+      `.opencode/skills/mv3-builder/SKILL.md`.
+- [x] Verify: `npx tsc --noEmit`, `npm test` (48/48 across 8 files),
+      `npm run lint`, `npm run build`, `npm run build:extension`,
+      `npm run validate:extension`, and `npm run package:extension` all green.
+- [ ] **Local-only check:** exercise the popup, dashboard, and selection chip in
+      Chrome from `dist-extension/` (and confirm `vocavault-v0.1.0.zip` uploads/unzips cleanly).
+
+### Step 6 — Automatic translation — **DONE**
+- [x] Ordered fallback chain in `src/extension/translation.ts`:
+      `CHAT_COMPLETIONS_PROVIDERS` is the single manual list — add any free
+      OpenAI-compatible router as `{ id, endpoint, model, apiKey }`, highest
+      priority first. Entries missing a key, endpoint, or model are skipped, and
+      each request sends a concise English→Persian prompt with the word + context.
+      Requests abort after 6s; HTTP errors (including 429), empty output, echoed
+      words, and timeouts advance to the next entry. Keyless MyMemory runs last.
+- [x] Worker integration: `saveSelection` translates before storing and falls back
+      to a blank translation (`Needs translation`) when the cache, providers, or
+      network cannot produce one. Duplicate saves skip translation entirely.
+- [x] `translation_cache` LRU cache (`src/extension/translation-cache.ts`): keyed
+      by normalized word + 200-char context + target language, capped at 3,000
+      entries, refreshes `lastAccessedAt` on hits, evicts the oldest entries on
+      overflow, and shrinks/retries when storage reports a quota error.
+- [x] `manifest.json` allows `https://*/*` (any chat-completions endpoint) plus
+      localhost; the validator requires the HTTPS wildcard and rejects any other
+      origin pattern.
+- [x] Selection chip actions (no auto-translation on selection): the popover
+      shows **Translate** / **Save** / **Copy**. Translate explicitly requests a
+      translation (`MESSAGE_TRANSLATE_SELECTION`) and transitions the floating
+      UI into a structured dictionary card with the word, POS/IPA and dictionary
+      audio from a free single-word lookup (omitted when unavailable), Persian
+      translation (`dir="auto"`, `lang="fa"`), framed context sentence, priority
+      choices, Save/Saved, and × / Close / Esc. The audio button prefers
+      dictionary audio and falls back to `window.speechSynthesis`, hiding when
+      neither is supported. A subtle in-shadow highlight marks the active word
+      while the card is open and is cleaned up on close. Save forwards that
+      translation so the worker stores it without a second provider request;
+      Copy writes the selection to the clipboard with a brief "Copied" label.
+      Escape, outside clicks, and clearing the selection dismiss the chip.
+- [x] Tests: 120/120 across 14 files — includes dictionary parsing/lookup,
+      dictionary-card transition, optional metadata/audio omission, speech
+      synthesis fallback, highlight cleanup on close/Escape, translation
+      chain/cache, worker save/translate flows, extension toggle gating, and
+      export behavior.
+- [x] Verify: `npx tsc --noEmit`, `npm test` (82/82 across 10 files),
+      `npm run lint`, `npm run build:extension`.
+
+### Step 7 — User-controlled exports (CSV / TSV / PDF / JSON) — **DONE**
+- [x] Shared export schema in `src/features/vocabulary/vocabulary.ts`:
+      `Word, Translation, Context Sentence, Part of Speech, Priority, Status,
+      Source URL, Created At`; `toExportRecord()` produces aligned rows for
+      every format (Priority as English label, Status = `Translated` /
+      `Needs translation`).
+- [x] Serializers: CSV with UTF-8 BOM, RFC 4180 quoting and CRLF; TSV with
+      escaped backslashes/tabs/newlines; JSON array of objects with the same
+      fields; print-ready PDF HTML (`buildPdfTableHtml`) with borders, fixed
+      percentage widths, wrapping, repeating `<thead>`, A4 landscape page setup
+      and `dir="auto"` / `lang="fa"` cells for mixed Persian/English text.
+- [x] `src/features/vocabulary/export-download.ts`: multi-format downloads plus
+      a dedicated print flow for PDF (copies the app's self-hosted `@font-face`
+      rules into the print document so Vazirmatn/DM Sans stay available
+      offline). In the extension, the printable HTML is handed through
+      `chrome.storage.session` to a real `print.html` tab, because popups close
+      when focus moves to the print dialog; the web preview opens a dedicated
+      window with an iframe fallback and explicit error feedback.
+- [x] Redesigned shared `ExportDialog`: multi-select format cards, priority and
+      translation-status filters, per-word checkboxes, Select all (filtered) /
+      Select all words / Clear, exact selected count, shared-column summary, and
+      a disabled download action until words and a format are chosen. Defaults
+      to no selection, or the dashboard's checked rows when opened from
+      "Export selected"; the popup now opens the same dialog instead of
+      bypassing selection.
+- [x] Extension power toggle: persisted `extensionEnabled` setting (default
+      true) with a compact cyan/slate pill switch at the far right of the popup
+      and dashboard headers; content script unmounts/remounts the selection chip
+      on storage changes, the worker rejects page capture while off, and the
+      context menu is removed/re-registered accordingly. Popup/dashboard stay
+      usable for re-enabling, with a brief `chrome://extensions` note in
+      Settings.
+- [x] Tests: 109/109 across 13 files — CSV/TSV/JSON formatting, BOM, Persian and
+      mixed-direction text, PDF table markup and print-tab handoff/errors,
+      selective filtering/exporting, ExportDialog interaction including Select
+      all words, workspace selection handoff, extension toggle persistence and
+      content-script chip gating.
+- [x] Verify: `npx tsc --noEmit`, `npm test`, `npm run lint`,
+      `npm run build:extension`, `npm run build`.
 
 ---
 

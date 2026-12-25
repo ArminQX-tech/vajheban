@@ -1,32 +1,19 @@
-import {
-  ChevronDown,
-  Download,
-  ExternalLink,
-  PanelTop,
-  Search,
-  Settings2,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { useState } from "react";
+import { Download, ExternalLink, PanelTop, Search, Settings2, Star, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { filterWords, needsTranslation, priorities, type Priority } from "../vocabulary";
 import { toLocalDateString } from "../storage";
 import type { VocabularyVault } from "../use-vocabulary";
+import { ExportDialog } from "./export-dialog";
+import { ExtensionToggle } from "./extension-toggle";
 import { IconButton } from "./icon-button";
 import { Logo } from "./logo";
 import { PriorityBadge } from "./priority-badge";
 import { SearchBox } from "./search-box";
-import type { ExportFormat } from "../export-download";
 
 type PopupProps = {
   vault: VocabularyVault;
@@ -38,8 +25,6 @@ type PopupProps = {
   onOpenDashboard: () => void;
   onOpenSettings: () => void;
   onSpeak: (word: string) => void;
-  onDownload: (format: ExportFormat) => void;
-  onOpenExport: () => void;
 };
 
 /** The real 380 × 560 action popup body, also used inside the preview stage. */
@@ -53,9 +38,8 @@ export function ExtensionPopup({
   onOpenDashboard,
   onOpenSettings,
   onSpeak,
-  onDownload,
-  onOpenExport,
 }: PopupProps) {
+  const [exportOpen, setExportOpen] = useState(false);
   const visible = filterWords(vault.words, query, tags);
   const today = toLocalDateString(new Date());
   const todayCount = vault.words.filter((word) => word.date === today).length;
@@ -77,9 +61,15 @@ export function ExtensionPopup({
       <div className="popup-window">
         <div className="popup-header">
           <Logo compact />
-          <IconButton label="Quick settings" onClick={onOpenSettings}>
-            <Settings2 />
-          </IconButton>
+          <div className="popup-header-actions">
+            <IconButton label="Quick settings" onClick={onOpenSettings}>
+              <Settings2 />
+            </IconButton>
+            <ExtensionToggle
+              enabled={vault.settings.extensionEnabled}
+              onToggle={(enabled) => void vault.setExtensionEnabled(enabled)}
+            />
+          </div>
         </div>
         <div className="popup-today">
           <span>
@@ -163,7 +153,24 @@ export function ExtensionPopup({
           {!visible.length && (
             <div className="empty-state">
               <Search />
-              <h3>No words found</h3>
+              <h3>{vault.words.length ? "No words found" : "Your vault is empty"}</h3>
+              <p>
+                {vault.words.length
+                  ? "Try another search or clear your filters."
+                  : "Highlight any English word on a webpage to save it here."}
+              </p>
+              {vault.words.length > 0 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onQueryChange("");
+                    onClearTags();
+                  }}
+                >
+                  Reset filters
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -172,22 +179,12 @@ export function ExtensionPopup({
             Open full dashboard
             <ExternalLink />
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="sm">
-                <Download />
-                Export
-                <ChevronDown />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => onDownload("tsv")}>Anki (.tsv)</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onDownload("csv")}>Excel / CSV</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onDownload("json")}>JSON backup</DropdownMenuItem>
-              <DropdownMenuItem onSelect={onOpenExport}>Export options</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button size="sm" onClick={() => setExportOpen(true)}>
+            <Download />
+            Export
+          </Button>
         </div>
+        <ExportDialog open={exportOpen} onOpenChange={setExportOpen} words={vault.words} />
       </div>
     </TooltipProvider>
   );

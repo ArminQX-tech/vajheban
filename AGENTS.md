@@ -60,15 +60,22 @@ use the editor.
 ## Current status & verification baseline
 - Dependencies, test suite, and the TanStack Start build are verified
   (`npx tsc --noEmit`, `npm test`, `npm run build`, `npm run lint`).
-- Steps 1–3 are done: repo hygiene, the storage layer
+- Steps 1–6 are done: repo hygiene, the storage layer
   (`src/features/vocabulary/storage.ts`, `use-vocabulary.ts`), the shared view
-  components under `src/features/vocabulary/components/`, and the static MV3
+  components under `src/features/vocabulary/components/`, the static MV3
   pipeline (`vite.config.extension.ts`, `vite.config.extension-content.ts`,
-  `src/extension/`). `npm run build:extension` emits `dist-extension/` and runs
+  `src/extension/`), the closed Shadow DOM selection chip + sentence
+  extraction + worker save pipeline, self-hosted `@fontsource/*` fonts,
+  polished loading/empty states, release packaging (`npm run package:extension`
+  → `vocavault-v0.1.0.zip`), and automatic translation
+  (`src/extension/translation.ts` ordered provider chain + MyMemory fallback with
+  the LRU `translation_cache` in `src/extension/translation-cache.ts`), plus
+  user-controlled exports (shared schema, CSV/TSV/JSON downloads and printable
+  PDF table via the shared `ExportDialog`).
+  `npm run build:extension` emits `dist-extension/` and runs
   `scripts/validate-extension.mjs`.
-- The content script is registered but only answers a ping; the selection chip
-  is step 4. Loading `dist-extension/` unpacked in Chrome is still the required
-  runtime proof for storage and service-worker changes.
+- Loading `dist-extension/` unpacked in Chrome remains the required runtime
+  proof for storage, service-worker, and content-script behavior.
 - Approved architecture: dual build. `vite.config.ts` and the TanStack Start
   routes stay untouched for the web preview; `vite.config.extension.ts` emits
   the static SPA + MV3 artifacts into `dist-extension/`.
@@ -90,6 +97,11 @@ use the editor.
    `chrome.storage` sync. (Optional/as needed.)
 5. **Tooling:** keep `scripts/validate-extension.mjs` and the `mv3-builder`
    skill green at each step.
+6. **Translation:** user-transparent automatic translation through the ordered
+   `CHAT_COMPLETIONS_PROVIDERS` list (any free OpenAI-compatible endpoint/model/key)
+   with a keyless MyMemory fallback and an LRU cache; words still save with
+   `Needs translation` when no provider yields a result. No BYOK settings UI —
+   paste entries directly into that list.
 
 ## Working guidelines
 - **Be incremental:** one roadmap step at a time; never rewrite everything at

@@ -77,18 +77,20 @@ export function DashboardView({
   onOpenExport: () => void;
   onSpeak: (word: string) => void;
 }) {
-  const [detail, setDetail] = useState<Vocabulary | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const words = vault.words;
+  const detail = detailId ? (words.find((word) => word.id === detailId) ?? null) : null;
+  const activeChecked = checked.filter((id) => words.some((word) => word.id === id));
   const visible = filterWords(words, query, tags, favorites, sort);
   const today = toLocalDateString(new Date());
   const todayCount = words.filter((word) => word.date === today).length;
   const allVisibleSelected =
-    visible.length > 0 && visible.every((word) => checked.includes(word.id));
+    visible.length > 0 && visible.every((word) => activeChecked.includes(word.id));
 
   const remove = async (id: string) => {
     const deleted = await vault.removeWord(id);
-    onCheckedChange(checked.filter((item) => item !== id));
+    onCheckedChange(activeChecked.filter((item) => item !== id));
     if (deleted) {
       toast("Word removed", {
         action: {
@@ -273,9 +275,9 @@ export function DashboardView({
           )}
         </div>
 
-        {checked.length > 0 && (
+        {activeChecked.length > 0 && (
           <div className="selection-bar">
-            <span>{checked.length} words selected</span>
+            <span>{activeChecked.length} words selected</span>
             <Button variant="ghost" size="sm" onClick={onOpenExport}>
               <Download />
               Export selected
@@ -297,8 +299,8 @@ export function DashboardView({
                     onCheckedChange={(value) =>
                       onCheckedChange(
                         value
-                          ? [...new Set([...checked, ...visible.map((word) => word.id)])]
-                          : checked.filter((id) => !visible.some((word) => word.id === id)),
+                          ? [...new Set([...activeChecked, ...visible.map((word) => word.id)])]
+                          : activeChecked.filter((id) => !visible.some((word) => word.id === id)),
                       )
                     }
                   />
@@ -313,21 +315,27 @@ export function DashboardView({
             </thead>
             <tbody>
               {visible.map((word) => (
-                <tr key={word.id} className={checked.includes(word.id) ? "row-selected" : ""}>
+                <tr key={word.id} className={activeChecked.includes(word.id) ? "row-selected" : ""}>
                   <td>
                     <Checkbox
                       aria-label={`Select ${word.word}`}
-                      checked={checked.includes(word.id)}
+                      checked={activeChecked.includes(word.id)}
                       onCheckedChange={(value) =>
                         onCheckedChange(
-                          value ? [...checked, word.id] : checked.filter((id) => id !== word.id),
+                          value
+                            ? [...activeChecked, word.id]
+                            : activeChecked.filter((id) => id !== word.id),
                         )
                       }
                     />
                   </td>
                   <td>
                     <div className="word-cell">
-                      <Button variant="link" className="word-link" onClick={() => setDetail(word)}>
+                      <Button
+                        variant="link"
+                        className="word-link"
+                        onClick={() => setDetailId(word.id)}
+                      >
                         {word.word}
                       </Button>
                       <IconButton
@@ -400,11 +408,17 @@ export function DashboardView({
             <p>
               {words.length
                 ? "Try another search or clear your filters."
-                : "Your next great word is waiting to be collected."}
+                : "Highlight any word on a webpage or open the capture preview to add your first word."}
             </p>
-            <Button variant="outline" onClick={onResetFilters}>
-              Reset filters
-            </Button>
+            {words.length ? (
+              <Button variant="outline" onClick={onResetFilters}>
+                Reset filters
+              </Button>
+            ) : (
+              <Button variant="outline" onClick={onCapture}>
+                Capture a word
+              </Button>
+            )}
           </div>
         )}
 
@@ -449,7 +463,7 @@ export function DashboardView({
       <DetailDialog
         word={detail}
         onOpenChange={(open) => {
-          if (!open) setDetail(null);
+          if (!open) setDetailId(null);
         }}
         onUpdate={(id, patch) => void vault.updateWord(id, patch)}
         onSpeak={onSpeak}

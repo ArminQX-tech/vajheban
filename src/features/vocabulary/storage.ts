@@ -8,14 +8,19 @@ export const STORAGE_KEYS = {
   words: "vocavault.words.v1",
   settings: "vocavault.settings.v1",
   meta: "vocavault.meta.v1",
+  /** Ephemeral handoff payload for the extension print tab (not vault data). */
+  print: "vocavault.print.v1",
 } as const;
 
 export type Settings = {
   audioEnabled: boolean;
+  /** When false the content script hides its selection chip and ignores page actions. */
+  extensionEnabled: boolean;
 };
 
 export const defaultSettings: Settings = {
   audioEnabled: true,
+  extensionEnabled: true,
 };
 
 /** Minimal async key/value area shared by chrome.storage.local and localStorage. */
@@ -184,21 +189,64 @@ function createId(): string {
   return `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function isVocabulary(value: unknown): value is Vocabulary {
-  if (typeof value !== "object" || value === null) return false;
+function sanitizeSourceUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function isPriority(value: unknown): value is Priority {
+  return value === "urgent" || value === "medium" || value === "normal";
+}
+
+function normalizeStoredVocabulary(value: unknown): Vocabulary | null {
+  if (typeof value !== "object" || value === null) return null;
   const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate["id"] === "string" &&
-    typeof candidate["word"] === "string" &&
-    typeof candidate["translation"] === "string"
-  );
+  if (
+    typeof candidate["id"] !== "string" ||
+    typeof candidate["word"] !== "string" ||
+    typeof candidate["translation"] !== "string"
+  ) {
+    return null;
+  }
+
+  const sourceUrl = sanitizeSourceUrl(candidate["sourceUrl"]);
+
+  return {
+    id: candidate["id"],
+    word: candidate["word"],
+    pronunciation: typeof candidate["pronunciation"] === "string" ? candidate["pronunciation"] : "",
+    pos: typeof candidate["pos"] === "string" ? candidate["pos"] : "",
+    translation: candidate["translation"],
+    context: typeof candidate["context"] === "string" ? candidate["context"] : "",
+    priority: isPriority(candidate["priority"]) ? candidate["priority"] : "normal",
+    date:
+      typeof candidate["date"] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(candidate["date"])
+        ? candidate["date"]
+        : toLocalDateString(new Date()),
+    favorite: typeof candidate["favorite"] === "boolean" ? candidate["favorite"] : false,
+    ...(sourceUrl ? { sourceUrl } : {}),
+  };
 }
 
 function parseWords(value: unknown): Vocabulary[] {
-  return Array.isArray(value) ? value.filter(isVocabulary) : [];
+  if (!Array.isArray(value)) return [];
+  const out: Vocabulary[] = [];
+  for (const item of value) {
+    const normalized = normalizeStoredVocabulary(item);
+    if (normalized) out.push(normalized);
+  }
+  return out;
 }
 
-function parseSettings(value: unknown): Settings {
+export function parseSettings(value: unknown): Settings {
   if (typeof value !== "object" || value === null) return { ...defaultSettings };
   const candidate = value as Record<string, unknown>;
   return {
@@ -206,6 +254,10 @@ function parseSettings(value: unknown): Settings {
       typeof candidate["audioEnabled"] === "boolean"
         ? candidate["audioEnabled"]
         : defaultSettings.audioEnabled,
+    extensionEnabled:
+      typeof candidate["extensionEnabled"] === "boolean"
+        ? candidate["extensionEnabled"]
+        : defaultSettings.extensionEnabled,
   };
 }
 
@@ -219,100 +271,120 @@ export type VocabularyStore = ReturnType<typeof createVocabularyStore>;
 export function createVocabularyStore(area: StorageArea, options: SeedOptions = {}) {
   const seedWords = options.seed ?? sampleWords;
   const now = options.now ?? (() => new Date());
+  let queue: Promise<unknown> = Promise.resolve();
 
-  const readWords = async (): Promise<Vocabulary[]> => {
+  const enqueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = queue.then(task, task);
+    queue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  };
+
+  const readWordsRaw = async (): Promise<Vocabulary[]> => {
     const data = await area.get([STORAGE_KEYS.words]);
     return parseWords(data[STORAGE_KEYS.words]);
   };
 
-  const writeWords = async (words: Vocabulary[]): Promise<void> => {
+  const writeWordsRaw = async (words: Vocabulary[]): Promise<void> => {
     await area.set({ [STORAGE_KEYS.words]: words });
   };
 
-  const readSettings = async (): Promise<Settings> => {
-    const data = await area.get([STORAGE_KEYS.settings]);
-    return parseSettings(data[STORAGE_KEYS.settings]);
-  };
+  const readWords = (): Promise<Vocabulary[]> => enqueue(readWordsRaw);
 
-  const writeSettings = async (settings: Settings): Promise<void> => {
-    await area.set({ [STORAGE_KEYS.settings]: settings });
-  };
+  const writeWords = (words: Vocabulary[]): Promise<void> => enqueue(() => writeWordsRaw(words));
 
-  const ensureSeeded = async (): Promise<Vocabulary[]> => {
-    const data = await area.get([STORAGE_KEYS.words, STORAGE_KEYS.meta]);
-    const words = parseWords(data[STORAGE_KEYS.words]);
-    const meta = data[STORAGE_KEYS.meta] as { seeded?: unknown } | undefined;
-
-    if (meta?.seeded === true) return words;
-
-    const next = words.length > 0 ? words : clone(seedWords);
-    await area.set({
-      [STORAGE_KEYS.words]: next,
-      [STORAGE_KEYS.meta]: { seeded: true, seededAt: now().toISOString() },
+  const readSettings = (): Promise<Settings> =>
+    enqueue(async () => {
+      const data = await area.get([STORAGE_KEYS.settings]);
+      return parseSettings(data[STORAGE_KEYS.settings]);
     });
-    return next;
-  };
 
-  const addWord = async (input: NewWordInput): Promise<AddWordResult> => {
-    const word = normalizeWord(input.word);
-    if (!word) throw new Error("Cannot save an empty word.");
+  const writeSettings = (settings: Settings): Promise<void> =>
+    enqueue(async () => {
+      await area.set({ [STORAGE_KEYS.settings]: settings });
+    });
 
-    const words = await readWords();
-    const existing = words.find((entry) => wordsMatch(entry.word, word));
-    if (existing) return { added: false, existing, words };
+  const ensureSeeded = (): Promise<Vocabulary[]> =>
+    enqueue(async () => {
+      const data = await area.get([STORAGE_KEYS.words, STORAGE_KEYS.meta]);
+      const words = parseWords(data[STORAGE_KEYS.words]);
+      const meta = data[STORAGE_KEYS.meta] as { seeded?: unknown } | undefined;
 
-    const entry: Vocabulary = {
-      id: createId(),
-      word,
-      pronunciation: input.pronunciation?.trim() ?? "",
-      pos: input.pos?.trim() ?? "",
-      translation: input.translation?.trim() ?? "",
-      context: input.context?.trim() ?? "",
-      priority: input.priority ?? "normal",
-      date: input.date ?? toLocalDateString(now()),
-      favorite: input.favorite ?? false,
-      ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
-    };
+      if (meta?.seeded === true) return words;
 
-    const next = [entry, ...words];
-    await writeWords(next);
-    return { added: true, word: entry, words: next };
-  };
+      const next = words.length > 0 ? words : clone(seedWords);
+      await area.set({
+        [STORAGE_KEYS.words]: next,
+        [STORAGE_KEYS.meta]: { seeded: true, seededAt: now().toISOString() },
+      });
+      return next;
+    });
 
-  const updateWord = async (id: string, patch: UpdateWordPatch): Promise<Vocabulary[]> => {
-    const words = await readWords();
-    const next = words.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry));
-    await writeWords(next);
-    return next;
-  };
+  const addWord = (input: NewWordInput): Promise<AddWordResult> =>
+    enqueue(async () => {
+      const word = normalizeWord(input.word);
+      if (!word) throw new Error("Cannot save an empty word.");
 
-  const removeWord = async (
-    id: string,
-  ): Promise<{ words: Vocabulary[]; removed: Vocabulary | null }> => {
-    const words = await readWords();
-    const removed = words.find((entry) => entry.id === id) ?? null;
-    if (!removed) return { words, removed: null };
+      const words = await readWordsRaw();
+      const existing = words.find((entry) => wordsMatch(entry.word, word));
+      if (existing) return { added: false, existing, words };
 
-    const next = words.filter((entry) => entry.id !== id);
-    await writeWords(next);
-    return { words: next, removed };
-  };
+      const sourceUrl = sanitizeSourceUrl(input.sourceUrl);
+      const entry: Vocabulary = {
+        id: createId(),
+        word,
+        pronunciation: input.pronunciation?.trim() ?? "",
+        pos: input.pos?.trim() ?? "",
+        translation: input.translation?.trim() ?? "",
+        context: input.context?.trim() ?? "",
+        priority: input.priority ?? "normal",
+        date: input.date ?? toLocalDateString(now()),
+        favorite: input.favorite ?? false,
+        ...(sourceUrl ? { sourceUrl } : {}),
+      };
 
-  const restoreWord = async (word: Vocabulary): Promise<Vocabulary[]> => {
-    const words = await readWords();
-    if (words.some((entry) => entry.id === word.id || wordsMatch(entry.word, word.word))) {
-      return words;
-    }
+      const next = [entry, ...words];
+      await writeWordsRaw(next);
+      return { added: true, word: entry, words: next };
+    });
 
-    const next = [word, ...words];
-    await writeWords(next);
-    return next;
-  };
+  const updateWord = (id: string, patch: UpdateWordPatch): Promise<Vocabulary[]> =>
+    enqueue(async () => {
+      const words = await readWordsRaw();
+      const next = words.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry));
+      await writeWordsRaw(next);
+      return next;
+    });
 
-  const setFavorite = async (id: string, favorite: boolean): Promise<Vocabulary[]> =>
+  const removeWord = (id: string): Promise<{ words: Vocabulary[]; removed: Vocabulary | null }> =>
+    enqueue(async () => {
+      const words = await readWordsRaw();
+      const removed = words.find((entry) => entry.id === id) ?? null;
+      if (!removed) return { words, removed: null };
+
+      const next = words.filter((entry) => entry.id !== id);
+      await writeWordsRaw(next);
+      return { words: next, removed };
+    });
+
+  const restoreWord = (word: Vocabulary): Promise<Vocabulary[]> =>
+    enqueue(async () => {
+      const words = await readWordsRaw();
+      if (words.some((entry) => entry.id === word.id || wordsMatch(entry.word, word.word))) {
+        return words;
+      }
+
+      const next = [word, ...words];
+      await writeWordsRaw(next);
+      return next;
+    });
+
+  const setFavorite = (id: string, favorite: boolean): Promise<Vocabulary[]> =>
     updateWord(id, { favorite });
 
-  const setPriority = async (id: string, priority: Priority): Promise<Vocabulary[]> =>
+  const setPriority = (id: string, priority: Priority): Promise<Vocabulary[]> =>
     updateWord(id, { priority });
 
   return {
