@@ -199,13 +199,14 @@ Speech, Priority, Status, Source URL, Created At.
   for translation only when you press **Translate** (or Save with translation).
   Requests go to the configured translation proxy worker (keys stay
   server-side) or the keyless MyMemory fallback.
-- **Anonymous install ID.** On first use the extension generates a random UUID
-  v4 (`vocavault.installId.v1`) and sends it as the `X-Client-Id` header on
-  proxy translation requests. It contains no personal information and is not
-  linked to any account or browsing history.
-- **Usage analytics.** The proxy worker optionally records daily request counts
-  and unique install IDs in Cloudflare KV. Analytics keys expire after **35
-  days** (`ANALYTICS_TTL_SECONDS = 35 × 24 × 60 × 60`). Rate limiting uses a
+- **Anonymous install ID (`installId`).** On first use the extension generates
+  a random UUID v4 stored locally as `vocavault.installId.v1` and sends it as
+  the `X-Client-Id` header on proxy translation requests. It contains no
+  personal information and is not linked to any account or browsing history.
+- **Usage analytics (`ANALYTICS_KV`).** The proxy worker optionally records
+  daily request counts and unique install IDs in the Cloudflare KV binding
+  `ANALYTICS_KV`. Analytics keys expire after **35 days**
+  (`ANALYTICS_TTL_SECONDS = 35 × 24 × 60 × 60`). Rate limiting uses a
   short-lived per-IP counter (about 60 seconds); IP addresses are not stored in
   analytics.
 - **No PII, no ads, no third-party tracking scripts.** Aggregated stats are
