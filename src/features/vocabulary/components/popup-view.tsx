@@ -13,8 +13,10 @@ import { ExtensionToggle } from "./extension-toggle";
 import { IconButton } from "./icon-button";
 import { Logo } from "./logo";
 import { PriorityBadge } from "./priority-badge";
-import { QuickTranslator } from "./quick-translator";
 import { SearchBox } from "./search-box";
+
+/** Actual GitHub repository (source of `git remote get-url origin`). */
+export const REPOSITORY_URL = "https://github.com/ArminQX-tech/vajheban";
 
 type PopupProps = {
   vault: VocabularyVault;
@@ -175,29 +177,22 @@ export function ExtensionPopup({
             </div>
           )}
         </div>
-        <QuickTranslator
-          proxyUrl={vault.settings.translationProxyUrl}
-          audioEnabled={vault.settings.audioEnabled}
-          onSaveWord={(word, translation) => {
-            void vault
-              .addWord({ word, translation })
-              .then((result) => {
-                if (result.added) {
-                  toast.success(`"${word}" saved to your vault`);
-                } else {
-                  toast(`"${word}" is already in your vault`);
-                }
-              })
-              .catch(() => {
-                toast.error("Failed to save word");
-              });
-          }}
-        />
         <div className="popup-bottom">
           <Button variant="ghost" size="sm" onClick={onOpenDashboard}>
             Open full dashboard
             <ExternalLink />
           </Button>
+          <a
+            className="popup-repo-link"
+            href={REPOSITORY_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Star VocaVault on GitHub or report an issue"
+            aria-label="VocaVault on GitHub (star or report an issue)"
+          >
+            <Star size={11} />
+            GitHub
+          </a>
           <Button size="sm" onClick={() => setExportOpen(true)}>
             <Download />
             Export

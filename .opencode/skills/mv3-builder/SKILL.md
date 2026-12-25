@@ -11,13 +11,13 @@ target and must keep working; this skill only covers `dist-extension/`.
 
 ## Targets
 
-| Artifact | Source | Output |
-| --- | --- | --- |
-| Popup (380 × 560) | `src/extension/popup.html` | `dist-extension/popup.html` |
-| Dashboard / options tab | `src/extension/index.html` | `dist-extension/index.html` |
-| Service worker (ESM) | `src/extension/background.ts` | `dist-extension/background.js` |
-| Content script (IIFE, classic) | `src/extension/content.ts` | `dist-extension/content.js` |
-| Manifest + icons | `src/extension/public/` | `dist-extension/manifest.json`, `dist-extension/icons/*` |
+| Artifact                       | Source                        | Output                                                   |
+| ------------------------------ | ----------------------------- | -------------------------------------------------------- |
+| Popup (380 × 560)              | `src/extension/popup.html`    | `dist-extension/popup.html`                              |
+| Dashboard / options tab        | `src/extension/index.html`    | `dist-extension/index.html`                              |
+| Service worker (ESM)           | `src/extension/background.ts` | `dist-extension/background.js`                           |
+| Content script (IIFE, classic) | `src/extension/content.ts`    | `dist-extension/content.js`                              |
+| Manifest + icons               | `src/extension/public/`       | `dist-extension/manifest.json`, `dist-extension/icons/*` |
 
 ## 1. Build
 
@@ -106,15 +106,15 @@ checklist above is the source of truth.
 
 ## 4. Failure triage
 
-| Symptom | Likely cause |
-| --- | --- |
-| "Refused to load the script ... violates CSP" | inline/bootstrap script or remote `src` in output HTML |
-| Popup renders blank | `base` in `vite.config.extension.ts` mis-resolved asset paths |
-| "Service worker registration failed" | `background.js` emitted as ESM chunks without `"type": "module"`, or a top-level `import` in a non-module worker |
-| `chrome.storage` is undefined | page served over `http://` instead of `chrome-extension://`, or missing `"storage"` permission |
-| Content script injects twice | manifest `content_scripts.matches` duplicated by manual injection |
-| Popup shows stale data | adapter writes but no `chrome.storage.onChanged` subscription |
-| Web preview broke | someone edited `vite.config.ts` / `src/routes/*` for extension work |
+| Symptom                                       | Likely cause                                                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| "Refused to load the script ... violates CSP" | inline/bootstrap script or remote `src` in output HTML                                                           |
+| Popup renders blank                           | `base` in `vite.config.extension.ts` mis-resolved asset paths                                                    |
+| "Service worker registration failed"          | `background.js` emitted as ESM chunks without `"type": "module"`, or a top-level `import` in a non-module worker |
+| `chrome.storage` is undefined                 | page served over `http://` instead of `chrome-extension://`, or missing `"storage"` permission                   |
+| Content script injects twice                  | manifest `content_scripts.matches` duplicated by manual injection                                                |
+| Popup shows stale data                        | adapter writes but no `chrome.storage.onChanged` subscription                                                    |
+| Web preview broke                             | someone edited `vite.config.ts` / `src/routes/*` for extension work                                              |
 
 ## 5. Report
 

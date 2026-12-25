@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { STORAGE_KEYS } from "./storage";
 import { sampleWords, type Vocabulary } from "./vocabulary";
@@ -62,6 +62,7 @@ afterEach(() => {
   cleanup();
   delete (globalThis as unknown as { chrome?: ChromeStub }).chrome;
   window.localStorage.clear();
+  vi.unstubAllGlobals();
 });
 
 describe("Vocabulary workspace", () => {
@@ -240,6 +241,36 @@ describe("Vocabulary workspace", () => {
 
     expect(await screen.findByText("1 word selected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download 1 word" })).toBeEnabled();
+  });
+
+  it("opens the dedicated Translator tab, translates FA→EN, and saves the English word with its Persian meaning", async () => {
+    const { data } = installChromeStorage();
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ translation: "Hello" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<VocabularyWorkspace />);
+    await screen.findByText("Serendipity");
+
+    const switcher = screen.getByRole("group", { name: "View switcher" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "Translator" }));
+
+    const textarea = await screen.findByLabelText("Text to translate");
+    fireEvent.change(textarea, { target: { value: "سلام" } });
+    fireEvent.click(screen.getByRole("button", { name: "Translate" }));
+
+    expect(await screen.findByText("Hello")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save to VocaVault" }));
+
+    await waitFor(() => {
+      const stored = (data.get(STORAGE_KEYS.words) ?? []) as Vocabulary[];
+      expect(stored.some((word) => word.word === "Hello" && word.translation === "سلام")).toBe(
+        true,
+      );
+    });
   });
 
   it("toggles the extension from the header and persists the disabled state", async () => {

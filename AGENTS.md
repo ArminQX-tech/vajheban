@@ -1,4 +1,5 @@
 <!-- LOVABLE:BEGIN -->
+
 > [!IMPORTANT]
 > This project is connected to [Lovable](https://lovable.dev). Avoid rewriting
 > published git history — force pushing, or rebasing/amending/squashing commits
@@ -27,11 +28,13 @@ use the editor.
   `LOVABLE_API_KEY`. When Lovable does not provide one, users can bring their
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
+
 <!-- LOVABLE:END -->
 
 # VocaVault (Chrome Extension)
 
 ## Project overview
+
 - **Project name:** VocaVault (the UI prototype codebase is `vajheban`)
 - **Workspace path:** `D:\TranslationExtension\vajheban`
 - **Stack:** Vite, TypeScript, React 19, TanStack Start, Tailwind v4 + shadcn/ui
@@ -41,6 +44,7 @@ use the editor.
   Lovable/web preview.
 
 ## Application structure
+
 - Keep vocabulary data, filtering, and serialization in
   `src/features/vocabulary/vocabulary.ts`, separate from the shared three-view
   workspace, so every view and export uses the same collection.
@@ -58,6 +62,7 @@ use the editor.
   script may only carry its own shadow-DOM styles.
 
 ## Current status & verification baseline
+
 - Dependencies, test suite, and the TanStack Start build are verified
   (`npx tsc --noEmit`, `npm test`, `npm run build`, `npm run lint`).
 - Steps 1–6 are done: repo hygiene, the storage layer
@@ -67,7 +72,7 @@ use the editor.
   `src/extension/`), the closed Shadow DOM selection chip + sentence
   extraction + worker save pipeline, self-hosted `@fontsource/*` fonts,
   polished loading/empty states, release packaging (`npm run package:extension`
-  → `vocavault-v0.1.0.zip`), and automatic translation
+  → `vocavault-v1.0.0.zip`), and automatic translation
   (`src/extension/translation.ts` ordered provider chain + MyMemory fallback with
   the LRU `translation_cache` in `src/extension/translation-cache.ts`), plus
   user-controlled exports (shared schema, CSV/TSV/JSON downloads and printable
@@ -81,12 +86,14 @@ use the editor.
   the static SPA + MV3 artifacts into `dist-extension/`.
 
 ## Build targets
+
 - **Web preview (Lovable):** `npm run build` → `.output/` (SSR/Nitro). Do not
   repurpose this output for the extension.
 - **Extension:** `npm run build:extension` → `dist-extension/`, then load that
   folder unpacked in Chrome. Never edit its contents by hand.
 
 ## Roadmap & priorities
+
 1. **Hygiene cleanup:** normalize line endings with `.gitattributes` and keep
    the repo tidy before/during structural edits.
 2. **Storage layer:** `chrome.storage.local` adapter with a web fallback, seeded
@@ -104,6 +111,7 @@ use the editor.
    paste entries directly into that list.
 
 ## Working guidelines
+
 - **Be incremental:** one roadmap step at a time; never rewrite everything at
   once.
 - **Verify after changes:** run type-checking, tests, the web build, and the

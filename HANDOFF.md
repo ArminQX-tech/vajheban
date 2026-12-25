@@ -15,6 +15,7 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
 ## 1. Architecture decisions (approved, do not re-litigate)
 
 ### Dual build
+
 - **Web preview (untouched):** `vite.config.ts` uses
   `@lovable.dev/vite-tanstack-config`, which force-adds TanStack Start + Nitro
   (Cloudflare preset). Output is `.output/`. A Lovable project is connected, so
@@ -32,6 +33,7 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   `validate:extension`, `package:extension`, `build:all`.
 
 ### Storage
+
 - One adapter interface with three implementations:
   `chrome.storage.local` (extension), `localStorage` (web preview),
   in-memory (tests / SSR / private mode fallback).
@@ -50,6 +52,7 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
   source in place.
 
 ### Content script (step 4)
+
 - Vanilla DOM + **closed Shadow DOM** chip, its own small CSS (no Tailwind
   injected into host pages). Saves through
   `chrome.runtime.sendMessage` → service worker → `chrome.storage.local`.
@@ -61,18 +64,19 @@ Read this before touching code; then read `AGENTS.md` for the binding rules.
 
 ## 2. Active tooling
 
-| Path | Purpose |
-| --- | --- |
-| `AGENTS.md` | Binding project rules. Lovable block at the top is managed — leave it alone. |
-| `opencode.json` | Project OpenCode config. Declares the Playwright MCP server under `mcp.servers.playwright` (V2 shape; `opencode mcp list` shows `connected`). |
-| `.opencode/skills/mv3-builder/SKILL.md` | Build + validate workflow for `dist-extension/`: static checks, Playwright smoke test, manual load-unpacked checklist, failure triage. |
-| `roadmap.md` | Phase checklist (mirrors section 3 below). |
-| `.gitattributes` | `* text=auto eol=lf`; binaries for ico/png/webp/woff2/zip. |
-| `scripts/validate-extension.mjs` | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, font, icon, content-script-format, or storage-key failures. |
-| `scripts/package-extension.mjs` | Deterministic zero-dependency packager writing `vocavault-v<version>.zip` from `dist-extension/`. |
-| `scripts/make-icons.mjs` | Deterministic PNG icon generator (no dependencies). Placeholder art lives in `src/extension/public/icons/`. |
+| Path                                    | Purpose                                                                                                                                       |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AGENTS.md`                             | Binding project rules. Lovable block at the top is managed — leave it alone.                                                                  |
+| `opencode.json`                         | Project OpenCode config. Declares the Playwright MCP server under `mcp.servers.playwright` (V2 shape; `opencode mcp list` shows `connected`). |
+| `.opencode/skills/mv3-builder/SKILL.md` | Build + validate workflow for `dist-extension/`: static checks, Playwright smoke test, manual load-unpacked checklist, failure triage.        |
+| `roadmap.md`                            | Phase checklist (mirrors section 3 below).                                                                                                    |
+| `.gitattributes`                        | `* text=auto eol=lf`; binaries for ico/png/webp/woff2/zip.                                                                                    |
+| `scripts/validate-extension.mjs`        | Static MV3 gate for `dist-extension/`: exits non-zero on manifest, CSP, asset, font, icon, content-script-format, or storage-key failures.    |
+| `scripts/package-extension.mjs`         | Deterministic zero-dependency packager writing `vocavault-v<version>.zip` from `dist-extension/`.                                             |
+| `scripts/make-icons.mjs`                | Deterministic PNG icon generator (no dependencies). Placeholder art lives in `src/extension/public/icons/`.                                   |
 
 ### Verification commands
+
 ```sh
 npx tsc --noEmit          # typecheck
 npm test                  # vitest (jsdom)
@@ -84,10 +88,12 @@ npm run dev:extension     # popup/dashboard in a normal tab
 npm run validate:extension # static checks only
 npm run icons             # regenerate placeholder PNG icons
 ```
+
 Baseline before extension work: `tsc` clean, 2 test files / 8 tests passing,
 web build green.
 
 ### Non-negotiables
+
 - Do not edit the `<!-- LOVABLE:BEGIN --> … <!-- LOVABLE:END -->` block.
 - Do not add Supabase migrations/drizzle, generated files, or secrets.
 - Do not force-push, rebase, amend, or squash pushed commits (Lovable syncs
@@ -100,6 +106,7 @@ web build green.
 ## 3. Progress checklist
 
 ### Step 1 — Repo hygiene and project spec — **DONE**
+
 - [x] Add `.gitattributes` (`* text=auto eol=lf`, binary rules for ico/png/webp/woff2/zip).
 - [x] Confirm no renormalization commit is needed (`git ls-files --eol` → all `i/lf`).
 - [x] Ignore `dist-extension/` and `*.zip` in `.gitignore`.
@@ -112,6 +119,7 @@ web build green.
 - [x] Re-verify `npx tsc --noEmit` and `npm test` (8/8).
 
 ### Step 2 — Storage layer + shared view components — **DONE**
+
 - [x] Create `HANDOFF.md` (this file).
 - [x] `src/features/vocabulary/storage.ts`: versioned keys, `StorageArea` interface,
       chrome/localStorage/memory adapters, `ensureSeeded()` with the one-time
@@ -147,6 +155,7 @@ web build green.
       favorite a word, reload, confirm it sticks.
 
 ### Step 3 — Static SPA + Manifest V3 — **DONE**
+
 - [x] `src/extension/`: `index.html`, `popup.html`, `main-dashboard.tsx`,
       `main-popup.tsx`, `PopupApp.tsx`, `popup.css`, `background.ts`,
       `content.ts`, `messages.ts`, `public/manifest.json`,
@@ -192,6 +201,7 @@ web build green.
       state survives through `chrome.storage.local` (see §4).
 
 ### Step 4 — Content-script selection chip — **DONE**
+
 - [x] Audit & harden Steps 1–3 before Step 4:
       - `storage.ts`: serialize read-modify-write store operations via a
         per-store queue to prevent concurrent clobbering; normalize malformed
@@ -236,6 +246,7 @@ web build green.
       showing `Needs translation`.
 
 ### Step 5 — Polish, self-hosted fonts, & release packaging — **DONE**
+
 - [x] Self-hosted fonts (`@fontsource/dm-sans` 400–700 + `@fontsource/vazirmatn`
       400–600): imported directly in `main-popup.tsx` and `main-dashboard.tsx`
       so the extension works offline under MV3 CSP without modifying
@@ -252,16 +263,17 @@ web build green.
       `scripts/validate-extension.mjs` to enforce bundled `.woff2` font assets.
 - [x] Release packaging & docs: added zero-dependency
       `scripts/package-extension.mjs` and `npm run package:extension` emitting
-      `vocavault-v0.1.0.zip` (49 files, verified with `python -m zipfile -t`);
+      `vocavault-v1.0.0.zip` (verified with `python -m zipfile -t`);
       updated `README.md`, `AGENTS.md`, `roadmap.md`, `HANDOFF.md`, and
       `.opencode/skills/mv3-builder/SKILL.md`.
 - [x] Verify: `npx tsc --noEmit`, `npm test` (48/48 across 8 files),
       `npm run lint`, `npm run build`, `npm run build:extension`,
       `npm run validate:extension`, and `npm run package:extension` all green.
 - [ ] **Local-only check:** exercise the popup, dashboard, and selection chip in
-      Chrome from `dist-extension/` (and confirm `vocavault-v0.1.0.zip` uploads/unzips cleanly).
+      Chrome from `dist-extension/` (and confirm `vocavault-v1.0.0.zip` uploads/unzips cleanly).
 
 ### Step 6 — Automatic translation — **DONE**
+
 - [x] Ordered fallback chain in `src/extension/translation.ts`:
       `CHAT_COMPLETIONS_PROVIDERS` is the single manual list — add any free
       OpenAI-compatible router as `{ id, endpoint, model, apiKey }`, highest
@@ -301,6 +313,7 @@ web build green.
       `npm run lint`, `npm run build:extension`.
 
 ### Step 7 — User-controlled exports (CSV / TSV / PDF / JSON) — **DONE**
+
 - [x] Shared export schema in `src/features/vocabulary/vocabulary.ts`:
       `Word, Translation, Context Sentence, Part of Speech, Priority, Status,
       Source URL, Created At`; `toExportRecord()` produces aligned rows for
@@ -367,7 +380,7 @@ web build green.
   `workspace.test.tsx` / `storage.test.ts`, or run `npm run dev` on a normal
   machine.
 - **Static extension smoke test:** serving `dist-extension/` with a plain Node
-  file server (port 4180 worked here) *is* reliable, even though `vite dev` is
+  file server (port 4180 worked here) _is_ reliable, even though `vite dev` is
   not. It still exercises the `localStorage` fallback, never `chrome.storage`.
 - **Content build public dir:** `vite.config.extension-content.ts` must keep
   `publicDir: false`, otherwise Vite copies the web preview's

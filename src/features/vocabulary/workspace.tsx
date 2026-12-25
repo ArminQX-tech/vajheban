@@ -4,6 +4,7 @@ import {
   BookOpen,
   ChevronRight,
   Download,
+  Languages,
   LayoutGrid,
   Leaf,
   MousePointer2,
@@ -24,10 +25,11 @@ import { Logo } from "./components/logo";
 import { PopupView } from "./components/popup-view";
 import { SelectionPreview } from "./components/selection-preview";
 import { SettingsDialog } from "./components/settings-dialog";
+import { TranslatorView } from "./components/translator-view";
 import { useVocabulary } from "./use-vocabulary";
 import type { Priority } from "./vocabulary";
 
-type View = "dashboard" | "popup" | "tooltip";
+type View = "dashboard" | "translator" | "popup" | "tooltip";
 
 function storageLabel(kind: "chrome" | "local" | "memory", status: string): string {
   if (status === "loading") return "Opening your vault…";
@@ -109,6 +111,14 @@ export function VocabularyWorkspace() {
             </Button>
             <Button
               variant="ghost"
+              className={view === "translator" ? "nav-item active" : "nav-item"}
+              onClick={() => changeView("translator")}
+            >
+              <Languages />
+              Translator
+            </Button>
+            <Button
+              variant="ghost"
               className={favorites ? "nav-item active" : "nav-item"}
               onClick={() => {
                 changeView("dashboard");
@@ -180,9 +190,11 @@ export function VocabularyWorkspace() {
                   ? favorites
                     ? "Favorites"
                     : "My vocabulary"
-                  : view === "popup"
-                    ? "Extension popup"
-                    : "In-page tooltip"}
+                  : view === "translator"
+                    ? "Translator"
+                    : view === "popup"
+                      ? "Extension popup"
+                      : "In-page tooltip"}
               </strong>
             </div>
             <div className="topbar-right">
@@ -208,6 +220,14 @@ export function VocabularyWorkspace() {
               >
                 <LayoutGrid />
                 Full dashboard
+              </Button>
+              <Button
+                variant="ghost"
+                className={view === "translator" ? "view-tab selected" : "view-tab"}
+                onClick={() => changeView("translator")}
+              >
+                <Languages />
+                Translator
               </Button>
               <Button
                 variant="ghost"
@@ -263,6 +283,8 @@ export function VocabularyWorkspace() {
                 onSpeak={speak}
               />
             )}
+
+            {vault.status === "ready" && view === "translator" && <TranslatorView vault={vault} />}
 
             {vault.status === "ready" && view === "popup" && (
               <PopupView

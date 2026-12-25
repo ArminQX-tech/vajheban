@@ -16,7 +16,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { DEFAULT_TRANSLATION_PROXY_URL } from "@/extension/translation";
 import { getOrCreateInstallId, resolveStorageArea } from "@/features/vocabulary/storage";
 
-type TranslationDirection = "auto" | "en-fa" | "fa-en";
+import {
+  containsPersianScript,
+  getDirectionLabel,
+  resolveLanguages,
+  type TranslationDirection,
+} from "./quick-translator-language";
 
 type QuickTranslatorProps = {
   proxyUrl?: string | undefined;
@@ -24,48 +29,105 @@ type QuickTranslatorProps = {
   onSaveWord?: (word: string, translation: string) => void;
 };
 
-/** Detect if text contains Persian/Arabic script. */
-function containsPersianScript(text: string): boolean {
-  // Persian/Arabic Unicode range: \u0600-\u06FF, \u0750-\u077F, \uFB50-\uFDFF, \uFE70-\uFEFF
-  return /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
+const MYMEMORY_ENDPOINT = "https://api.mymemory.translated.net/get";
+const PROXY_TIMEOUT_MS = 12_000;
+const MYMEMORY_TIMEOUT_MS = 8_000;
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) =>
+      String.fromCharCode(Number.parseInt(code, 16)),
+    );
 }
 
-/** Detect if text is primarily Latin/English. */
-function containsLatinScript(text: string): boolean {
-  return /[a-zA-Z]/.test(text);
+function normalizeTranslation(raw: unknown, sourceText: string): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = decodeHtmlEntities(raw).trim();
+  if (!cleaned) return null;
+  if (/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE|NO QUERY SPECIFIED/i.test(cleaned)) {
+    return null;
+  }
+  // An echoed input is not a translation; let the next provider try.
+  if (cleaned.toLowerCase() === sourceText.trim().toLowerCase()) return null;
+  return cleaned;
 }
 
-/** Determine source and target languages based on direction and text. */
-function resolveLanguages(
+function buildProxyEndpoint(proxyUrl: string | undefined): string {
+  const endpoint = (proxyUrl || DEFAULT_TRANSLATION_PROXY_URL).trim().replace(/\/+$/, "");
+  return endpoint.endsWith("/api/translate") ? endpoint : `${endpoint}/api/translate`;
+}
+
+/** Keyless fallback so FA→EN keeps working when the proxy/upstream fails. */
+async function requestMyMemoryTranslation(
   text: string,
-  direction: TranslationDirection,
-): { sourceLang: string; targetLang: string } {
-  if (direction === "en-fa") {
-    return { sourceLang: "en", targetLang: "fa" };
+  sourceLang: string,
+  targetLang: string,
+  fetchImpl: typeof fetch,
+): Promise<string | null> {
+  const url =
+    `${MYMEMORY_ENDPOINT}?q=${encodeURIComponent(text)}` +
+    `&langpair=${encodeURIComponent(sourceLang)}|${encodeURIComponent(targetLang)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), MYMEMORY_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(url, { signal: controller.signal });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      responseData?: { translatedText?: unknown };
+    };
+    return normalizeTranslation(payload.responseData?.translatedText, text);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
-  if (direction === "fa-en") {
-    return { sourceLang: "fa", targetLang: "en" };
-  }
-  // Auto-detect
-  const hasPersian = containsPersianScript(text);
-  const hasLatin = containsLatinScript(text);
-
-  if (hasPersian && !hasLatin) {
-    return { sourceLang: "fa", targetLang: "en" };
-  }
-  // Default to EN→FA for Latin or mixed text
-  return { sourceLang: "en", targetLang: "fa" };
 }
 
-/** Get display label for direction. */
-function getDirectionLabel(direction: TranslationDirection): string {
-  switch (direction) {
-    case "en-fa":
-      return "EN → FA";
-    case "fa-en":
-      return "FA → EN";
-    default:
-      return "Auto";
+async function requestProxyTranslation(options: {
+  endpoint: string;
+  text: string;
+  sourceLang: string;
+  targetLang: string;
+  clientId: string | null;
+  fetchImpl: typeof fetch;
+}): Promise<{ translation: string | null; error?: string }> {
+  const { endpoint, text, sourceLang, targetLang, clientId, fetchImpl } = options;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (clientId) {
+    // Anonymous install ID only — no personal data.
+    headers["X-Client-Id"] = clientId;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROXY_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text, sourceLang, targetLang }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errorData = (await response.json().catch(() => ({}))) as { error?: string };
+      return { translation: null, error: errorData.error || `HTTP ${response.status}` };
+    }
+
+    const data = (await response.json()) as { translation?: unknown };
+    return { translation: normalizeTranslation(data.translation, text) };
+  } catch (error) {
+    return {
+      translation: null,
+      error: error instanceof Error ? error.message : "Translation failed",
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -82,16 +144,33 @@ export function QuickTranslator({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const installIdRef = useRef<string | null>(null);
 
-  // Get install ID on mount
+  // Warm the anonymous install ID on mount; translate() also awaits it lazily.
   useEffect(() => {
-    const { area } = resolveStorageArea();
-    getOrCreateInstallId(area)
-      .then((id) => {
-        installIdRef.current = id;
-      })
-      .catch(() => {
-        // Ignore errors
-      });
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { area } = resolveStorageArea();
+        const id = await getOrCreateInstallId(area);
+        if (!cancelled) installIdRef.current = id;
+      } catch {
+        // Ignore storage errors — analytics ID is optional.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ensureInstallId = useCallback(async (): Promise<string | null> => {
+    if (installIdRef.current) return installIdRef.current;
+    try {
+      const { area } = resolveStorageArea();
+      const id = await getOrCreateInstallId(area);
+      installIdRef.current = id;
+      return id;
+    } catch {
+      return null;
+    }
   }, []);
 
   const translate = useCallback(async () => {
@@ -104,50 +183,47 @@ export function QuickTranslator({
     setIsLoading(true);
     setOutput("");
 
+    const { sourceLang, targetLang } = resolveLanguages(text, direction);
+    setLastSourceLang(sourceLang);
+
     try {
-      const { sourceLang, targetLang } = resolveLanguages(text, direction);
-      setLastSourceLang(sourceLang);
-
-      const endpoint = (proxyUrl || DEFAULT_TRANSLATION_PROXY_URL).replace(/\/+$/, "");
-      const url = endpoint.endsWith("/api/translate") ? endpoint : `${endpoint}/api/translate`;
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (installIdRef.current) {
-        headers["X-Client-Id"] = installIdRef.current;
+      const fetchImpl: typeof fetch | undefined =
+        typeof fetch === "function" ? fetch.bind(globalThis) : undefined;
+      if (!fetchImpl) {
+        toast.error("Translation is unavailable in this browser");
+        return;
       }
 
-      const response = await fetch(url, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          text,
-          sourceLang,
-          targetLang,
-        }),
+      const endpoint = buildProxyEndpoint(proxyUrl);
+      const clientId = await ensureInstallId();
+
+      const proxyResult = await requestProxyTranslation({
+        endpoint,
+        text,
+        sourceLang,
+        targetLang,
+        clientId,
+        fetchImpl,
       });
 
-      if (!response.ok) {
-        const errorData = (await response.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(errorData.error || `HTTP ${response.status}`);
+      if (proxyResult.translation) {
+        setOutput(proxyResult.translation);
+        return;
       }
 
-      const data = (await response.json()) as { translation?: string };
-      if (data.translation) {
-        setOutput(data.translation);
-      } else {
-        toast.error("No translation received");
+      // The proxy/upstream failed, timed out, or echoed the input. Fall back to
+      // keyless MyMemory in the same direction (never skipping FA→EN).
+      const fallback = await requestMyMemoryTranslation(text, sourceLang, targetLang, fetchImpl);
+      if (fallback) {
+        setOutput(fallback);
+        return;
       }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Translation failed";
-      toast.error(message);
+
+      toast.error(proxyResult.error || "Translation failed");
     } finally {
       setIsLoading(false);
     }
-  }, [input, direction, proxyUrl]);
+  }, [input, direction, proxyUrl, ensureInstallId]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -163,20 +239,22 @@ export function QuickTranslator({
     setDirection((d) => {
       if (d === "en-fa") return "fa-en";
       if (d === "fa-en") return "en-fa";
-      // If auto, detect current and swap
+      // If auto, detect current and swap.
       const { sourceLang } = resolveLanguages(input, d);
       return sourceLang === "en" ? "fa-en" : "en-fa";
     });
-    // Also swap input/output if we have both
+    // Also swap input/output if we have both.
     if (output) {
       setInput(output);
       setOutput(input);
+      setLastSourceLang((lang) => (lang === "en" ? "fa" : lang === "fa" ? "en" : lang));
     }
   }, [input, output]);
 
   const clearInput = useCallback(() => {
     setInput("");
     setOutput("");
+    setLastSourceLang(null);
     textareaRef.current?.focus();
   }, []);
 
@@ -188,12 +266,13 @@ export function QuickTranslator({
       .catch(() => toast.error("Failed to copy"));
   }, [output]);
 
-  const pronounce = useCallback(() => {
-    // Pronounce the English text (input if EN→FA, output if FA→EN)
-    const { sourceLang } = resolveLanguages(input, direction);
-    const textToSpeak = sourceLang === "en" ? input : output;
+  // English text for pronunciation: input when EN→FA, output when FA→EN.
+  const englishText =
+    lastSourceLang === "en" ? input.trim() : lastSourceLang === "fa" ? output.trim() : "";
+  const canPronounce = englishText.length > 0;
 
-    if (!textToSpeak.trim()) {
+  const pronounce = useCallback(() => {
+    if (!englishText) {
       toast.error("No English text to pronounce");
       return;
     }
@@ -209,27 +288,30 @@ export function QuickTranslator({
     }
 
     window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(textToSpeak.trim());
+    const utterance = new SpeechSynthesisUtterance(englishText);
     utterance.lang = "en-US";
     utterance.rate = 0.85;
     window.speechSynthesis.speak(utterance);
-  }, [input, output, direction, audioEnabled]);
+  }, [englishText, audioEnabled]);
 
   const saveWord = useCallback(() => {
     if (!input.trim() || !output.trim() || !onSaveWord) return;
-    onSaveWord(input.trim(), output.trim());
-  }, [input, output, onSaveWord]);
-
-  // Check if we can pronounce (have English text)
-  const canPronounce = lastSourceLang === "en" ? !!input.trim() : !!output.trim();
+    const sourceLang = lastSourceLang ?? resolveLanguages(input, direction).sourceLang;
+    // VocaVault stores the English word alongside its Persian meaning.
+    if (sourceLang === "en") {
+      onSaveWord(input.trim(), output.trim());
+    } else {
+      onSaveWord(output.trim(), input.trim());
+    }
+  }, [input, output, direction, lastSourceLang, onSaveWord]);
 
   return (
-    <div className="quick-translator">
+    <div className="quick-translator" onKeyDown={handleKeyDown}>
       <div className="qt-header">
         <Languages size={14} />
         <span>Quick Translator</span>
         <Select value={direction} onValueChange={(v) => setDirection(v as TranslationDirection)}>
-          <SelectTrigger className="qt-direction-select">
+          <SelectTrigger className="qt-direction-select" aria-label="Translation direction">
             <SelectValue>{getDirectionLabel(direction)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -240,7 +322,13 @@ export function QuickTranslator({
         </Select>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="qt-swap" onClick={swapDirection}>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="qt-swap"
+              onClick={swapDirection}
+              aria-label="Swap translation direction"
+            >
               <ArrowRightLeft size={14} />
             </Button>
           </TooltipTrigger>
@@ -253,13 +341,19 @@ export function QuickTranslator({
           ref={textareaRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
           placeholder="Enter text to translate..."
           className="qt-input"
           dir={containsPersianScript(input) ? "rtl" : "ltr"}
+          aria-label="Text to translate"
         />
         {input && (
-          <Button variant="ghost" size="icon" className="qt-clear" onClick={clearInput}>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="qt-clear"
+            onClick={clearInput}
+            aria-label="Clear text"
+          >
             <X size={14} />
           </Button>
         )}
@@ -270,6 +364,7 @@ export function QuickTranslator({
         className="qt-translate-btn"
         onClick={() => void translate()}
         disabled={isLoading || !input.trim()}
+        aria-label="Translate"
       >
         {isLoading ? (
           <>
@@ -279,7 +374,7 @@ export function QuickTranslator({
         ) : (
           <>
             Translate
-            <span className="qt-shortcut">Ctrl+Enter</span>
+            <span className="qt-shortcut">Ctrl/⌘+Enter</span>
           </>
         )}
       </Button>
@@ -296,7 +391,12 @@ export function QuickTranslator({
           <div className="qt-output-actions">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" onClick={copyOutput}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={copyOutput}
+                  aria-label="Copy translation"
+                >
                   <Copy size={14} />
                 </Button>
               </TooltipTrigger>
@@ -305,7 +405,12 @@ export function QuickTranslator({
             {canPronounce && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" onClick={pronounce}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={pronounce}
+                    aria-label="Pronounce English"
+                  >
                     <Volume2 size={14} />
                   </Button>
                 </TooltipTrigger>
@@ -315,7 +420,12 @@ export function QuickTranslator({
             {onSaveWord && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button variant="ghost" size="icon" onClick={saveWord}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={saveWord}
+                    aria-label="Save to VocaVault"
+                  >
                     <Plus size={14} />
                   </Button>
                 </TooltipTrigger>
