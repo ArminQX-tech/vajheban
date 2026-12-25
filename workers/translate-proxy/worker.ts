@@ -32,10 +32,10 @@ const RATE_LIMIT_MAX_REQUESTS = 30;
 const UPSTREAM_TIMEOUT_MS = 15_000;
 
 /** Default upstream endpoint. */
-const DEFAULT_UPSTREAM_ENDPOINT = "https://api.nfrp.io/v1";
+const DEFAULT_UPSTREAM_ENDPOINT = "https://router.bynara.id/v1";
 
 /** Default model. */
-const DEFAULT_MODEL = "glm-4-flash";
+const DEFAULT_MODEL = "glm-5.3-flash-free";
 
 /** In-memory rate-limit store (per isolate; KV preferred for multi-instance). */
 const memoryRateLimit = new Map<string, { count: number; resets: number }>();
@@ -201,7 +201,7 @@ function buildPrompt(
 async function callUpstream(
   env: Env,
   req: TranslationRequest,
-): Promise<{ translation: string | null; error: string | null }> {
+): Promise<{ translation: string | null; error: string | null; status?: number }> {
   const apiKey = env.NARA_ROUTER_API_KEY;
   if (!apiKey) {
     return { translation: null, error: "Upstream API key not configured" };
@@ -236,8 +236,31 @@ async function callUpstream(
     });
 
     if (!response.ok) {
-      // Don't leak upstream error details
-      return { translation: null, error: `Upstream responded with status ${response.status}` };
+      // Provide more specific error messages for common status codes
+      let errorMsg: string;
+      switch (response.status) {
+        case 401:
+          errorMsg = "Upstream authentication failed";
+          break;
+        case 403:
+          errorMsg = "Upstream access forbidden";
+          break;
+        case 429:
+          errorMsg = "Upstream rate limit exceeded";
+          break;
+        case 500:
+        case 502:
+        case 503:
+        case 504:
+          errorMsg = "Upstream service unavailable";
+          break;
+        case 530:
+          errorMsg = "Upstream DNS error (endpoint unreachable)";
+          break;
+        default:
+          errorMsg = `Upstream responded with status ${response.status}`;
+      }
+      return { translation: null, error: errorMsg, status: response.status };
     }
 
     const payload = (await response.json()) as unknown;
