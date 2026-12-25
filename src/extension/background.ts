@@ -1,5 +1,6 @@
 import {
   createVocabularyStore,
+  getOrCreateInstallId,
   parseSettings,
   resolveStorageArea,
   STORAGE_KEYS,
@@ -12,14 +13,30 @@ import { createWorkerController } from "./worker";
 const area = resolveStorageArea().area;
 const store = createVocabularyStore(area);
 
+/** Cached install ID (lazy-initialized once). */
+let cachedInstallId: string | null = null;
+
+/** Get the anonymous install ID, caching it after first read. */
+async function getInstallId(): Promise<string> {
+  if (!cachedInstallId) {
+    cachedInstallId = await getOrCreateInstallId(area);
+  }
+  return cachedInstallId;
+}
+
 /** Read translation settings from storage, defaulting to the deployed proxy. */
-async function readTranslationSettings(): Promise<{ apiKey?: string; proxyUrl?: string }> {
-  const settings = await store.readSettings();
+async function readTranslationSettings(): Promise<{
+  apiKey?: string;
+  proxyUrl?: string;
+  clientId?: string;
+}> {
+  const [settings, clientId] = await Promise.all([store.readSettings(), getInstallId()]);
   const apiKey = settings.translationApiKey?.trim();
   const proxyUrl = settings.translationProxyUrl?.trim() || DEFAULT_TRANSLATION_PROXY_URL;
   return {
     ...(apiKey ? { apiKey } : {}),
     proxyUrl,
+    clientId,
   };
 }
 

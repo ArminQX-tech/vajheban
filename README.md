@@ -1,5 +1,7 @@
 # Pixel Perfect And Only
 
+[![GitHub Downloads](https://img.shields.io/github/downloads/ArminQX-tech/VocaVault/total?style=flat-square&logo=github&label=downloads)](https://github.com/ArminQX-tech/VocaVault/releases)
+
 Implement exactly the screenshot and nothing else
 
 This project was built with [Lovable](https://lovable.dev).
@@ -91,4 +93,3 @@ To load it: open `chrome://extensions`, enable **Developer mode**, choose
   `scripts/package-extension.mjs` packages `dist-extension/` into
   `vocavault-v<version>.zip` (ignored by git). Runtime proof still requires
   loading `dist-extension/` unpacked in Chrome.
-

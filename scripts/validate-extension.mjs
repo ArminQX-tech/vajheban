@@ -366,7 +366,7 @@ for (const entry of readdirSync(dist)) {
 const storageKeys = new Set();
 for (const file of jsFiles) {
   const source = readFileSync(file, "utf8");
-  for (const match of source.matchAll(/vocavault\.[a-z0-9.]+/g)) {
+  for (const match of source.matchAll(/vocavault\.[a-zA-Z0-9.]+/g)) {
     if (match[0].endsWith(".")) continue;
     storageKeys.add(match[0]);
   }
@@ -376,7 +376,7 @@ for (const key of REQUIRED_KEYS) {
   if (!storageKeys.has(key)) fail(`versioned storage key ${key} is missing from the bundles`);
 }
 for (const key of storageKeys) {
-  if (!/^vocavault\.(?:words|settings|meta|print)\.v\d+$/.test(key)) {
+  if (!/^vocavault\.(?:words|settings|meta|print|installId)\.v\d+$/.test(key)) {
     fail(`unversioned or unknown storage key "${key}"`);
   }
 }

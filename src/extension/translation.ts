@@ -301,8 +301,14 @@ const myMemoryProvider: TranslationProvider = {
  * Translation proxy provider. Sends requests to a server-side proxy that holds
  * the real API key. The proxy endpoint is configured via settings; this avoids
  * embedding sensitive keys in the extension bundle.
+ *
+ * @param proxyUrl - Base URL of the proxy (e.g., https://vocavault-translate-proxy.workers.dev)
+ * @param clientId - Optional anonymous install ID sent as X-Client-Id for privacy-friendly analytics
  */
-export function createProxyProvider(proxyUrl: string): TranslationProvider | null {
+export function createProxyProvider(
+  proxyUrl: string,
+  clientId?: string,
+): TranslationProvider | null {
   const url = proxyUrl.trim();
   if (!url) return null;
 
@@ -317,19 +323,28 @@ export function createProxyProvider(proxyUrl: string): TranslationProvider | nul
     label: `Proxy (${new URL(endpoint).host})`,
     requiresKey: false, // key is on server side
     timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS * 2, // allow proxy + upstream time
-    buildRequest: ({ text, context, sourceLanguage, targetLanguage }) => ({
-      url: endpoint,
-      init: {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text,
-          context: context ?? undefined,
-          sourceLang: sourceLanguage,
-          targetLang: targetLanguage,
-        }),
-      },
-    }),
+    buildRequest: ({ text, context, sourceLanguage, targetLanguage }) => {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      // Add anonymous client ID for usage analytics (no personal data)
+      if (clientId) {
+        headers["X-Client-Id"] = clientId;
+      }
+      return {
+        url: endpoint,
+        init: {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            text,
+            context: context ?? undefined,
+            sourceLang: sourceLanguage,
+            targetLang: targetLanguage,
+          }),
+        },
+      };
+    },
     parseResponse: (payload) => {
       if (!isRecord(payload)) return null;
       const translation = asString(payload["translation"]);
@@ -346,6 +361,8 @@ export type TranslationProviderSettings = {
   apiKey?: string;
   /** Proxy endpoint URL (second priority after BYOK). */
   proxyUrl?: string;
+  /** Anonymous install ID for privacy-friendly analytics (sent as X-Client-Id). */
+  clientId?: string;
 };
 
 /**
@@ -374,7 +391,7 @@ export function createTranslationProviders(
 
   // 2. Proxy endpoint (second priority)
   if (settings?.proxyUrl?.trim()) {
-    const proxyProvider = createProxyProvider(settings.proxyUrl);
+    const proxyProvider = createProxyProvider(settings.proxyUrl, settings.clientId);
     if (proxyProvider) providers.push(proxyProvider);
   }
 

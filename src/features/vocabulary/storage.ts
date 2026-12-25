@@ -10,6 +10,8 @@ export const STORAGE_KEYS = {
   meta: "vocavault.meta.v1",
   /** Ephemeral handoff payload for the extension print tab (not vault data). */
   print: "vocavault.print.v1",
+  /** Anonymous install ID for privacy-friendly usage analytics. */
+  installId: "vocavault.installId.v1",
 } as const;
 
 export type Settings = {
@@ -420,4 +422,41 @@ export function createVocabularyStore(area: StorageArea, options: SeedOptions = 
     setFavorite,
     setPriority,
   };
+}
+
+// ----------------------------------------------------------------------------
+// Anonymous Install ID (for privacy-friendly analytics)
+// ----------------------------------------------------------------------------
+
+/**
+ * Generate a random UUID v4.
+ */
+function generateUUID(): string {
+  // Use crypto.randomUUID if available (modern browsers/workers)
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  // Fallback for older environments
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/**
+ * Get or create a persistent anonymous install ID.
+ * This ID is generated once on first use and persisted in storage.
+ * It contains no personal data — just a random UUID for counting unique installs.
+ */
+export async function getOrCreateInstallId(area: StorageArea): Promise<string> {
+  const key = STORAGE_KEYS.installId;
+  const result = await area.get([key]);
+  const existing = result[key];
+  if (existing && typeof existing === "string" && existing.length > 0) {
+    return existing;
+  }
+  const newId = generateUUID();
+  await area.set({ [key]: newId });
+  return newId;
 }

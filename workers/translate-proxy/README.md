@@ -32,13 +32,13 @@ Or on error:
 
 ## Security
 
-| Feature             | Implementation                                       |
-| ------------------- | ---------------------------------------------------- |
-| API key protection  | Key stored in Cloudflare secret, never sent to client |
-| CORS                | Strict origin allowlist via `ALLOWED_ORIGINS`        |
-| Rate limiting       | 30 requests / minute per IP (KV-backed or in-memory) |
-| Input validation    | Max lengths, required fields, type checks            |
-| Error sanitization  | Upstream errors never leak secrets or internal paths |
+| Feature            | Implementation                                        |
+| ------------------ | ----------------------------------------------------- |
+| API key protection | Key stored in Cloudflare secret, never sent to client |
+| CORS               | Strict origin allowlist via `ALLOWED_ORIGINS`         |
+| Rate limiting      | 30 requests / minute per IP (KV-backed or in-memory)  |
+| Input validation   | Max lengths, required fields, type checks             |
+| Error sanitization | Upstream errors never leak secrets or internal paths  |
 
 ## Local development
 

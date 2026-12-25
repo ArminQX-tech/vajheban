@@ -365,29 +365,22 @@ describe("proxy provider", () => {
 describe("fallback order with settings", () => {
   it("prioritizes BYOK > proxy > configured > MyMemory", () => {
     // With both BYOK and proxy
-    const full = createTranslationProviders(
-      [chatEntry({ id: "configured" })],
-      { apiKey: "user-key", proxyUrl: "https://proxy.example.com" },
-    );
-    expect(full.map((p) => p.id)).toEqual([
-      "byok-direct",
-      "proxy",
-      "configured",
-      "mymemory",
-    ]);
+    const full = createTranslationProviders([chatEntry({ id: "configured" })], {
+      apiKey: "user-key",
+      proxyUrl: "https://proxy.example.com",
+    });
+    expect(full.map((p) => p.id)).toEqual(["byok-direct", "proxy", "configured", "mymemory"]);
 
     // With only proxy
-    const proxyOnly = createTranslationProviders(
-      [chatEntry({ id: "configured" })],
-      { proxyUrl: "https://proxy.example.com" },
-    );
+    const proxyOnly = createTranslationProviders([chatEntry({ id: "configured" })], {
+      proxyUrl: "https://proxy.example.com",
+    });
     expect(proxyOnly.map((p) => p.id)).toEqual(["proxy", "configured", "mymemory"]);
 
     // With only BYOK
-    const byokOnly = createTranslationProviders(
-      [chatEntry({ id: "configured" })],
-      { apiKey: "user-key" },
-    );
+    const byokOnly = createTranslationProviders([chatEntry({ id: "configured" })], {
+      apiKey: "user-key",
+    });
     expect(byokOnly.map((p) => p.id)).toEqual(["byok-direct", "configured", "mymemory"]);
 
     // With neither
@@ -406,10 +399,10 @@ describe("fallback order with settings", () => {
     });
 
     const translator = createTranslator({
-      providers: createTranslationProviders(
-        [],
-        { apiKey: "bad-key", proxyUrl: "https://proxy.example.com" },
-      ),
+      providers: createTranslationProviders([], {
+        apiKey: "bad-key",
+        proxyUrl: "https://proxy.example.com",
+      }),
       fetchImpl: fetchImpl as unknown as typeof fetch,
       onError: () => {},
     });

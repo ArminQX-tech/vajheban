@@ -6,6 +6,17 @@
  * and per-IP rate limiting.
  */
 
+// Cloudflare Worker types (provided by @cloudflare/workers-types at runtime)
+declare global {
+  interface KVNamespace {
+    get(key: string): Promise<string | null>;
+    put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  }
+  interface ExecutionContext {
+    waitUntil(promise: Promise<unknown>): void;
+  }
+}
+
 export interface Env {
   /** Nara Router / OpenAI-compatible API key (never exposed to clients). */
   NARA_ROUTER_API_KEY: string;
@@ -17,6 +28,10 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** KV namespace for rate-limit counters (optional; in-memory fallback when unavailable). */
   RATE_LIMIT_KV?: KVNamespace;
+  /** KV namespace for anonymous usage analytics (optional; analytics disabled when unavailable). */
+  ANALYTICS_KV?: KVNamespace;
+  /** Bearer token required for GET /admin/stats (Cloudflare Secret). */
+  ADMIN_STATS_TOKEN?: string;
 }
 
 /** Allowed HTTP methods. */
@@ -66,8 +81,99 @@ function corsHeaders(origin: string): HeadersInit {
   return {
     "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Client-Id",
     "Access-Control-Max-Age": "86400",
+  };
+}
+
+// ----------------------------------------------------------------------------
+// Analytics helpers (privacy-friendly, no personal data)
+// ----------------------------------------------------------------------------
+
+/** TTL for analytics entries (35 days). */
+const ANALYTICS_TTL_SECONDS = 35 * 24 * 60 * 60;
+
+/** UUID v4 pattern for validating X-Client-Id. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Get today's date string in UTC (YYYY-MM-DD). */
+function getTodayUTC(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Check if a string is a valid UUID v4. */
+function isValidUUID(id: string | null): id is string {
+  return id !== null && UUID_PATTERN.test(id);
+}
+
+/**
+ * Record a translation request for analytics (async, never blocks).
+ * Stores:
+ * - daily:requests:YYYY-MM-DD = total request count
+ * - daily:users:YYYY-MM-DD = comma-separated unique client IDs
+ */
+async function recordAnalytics(kv: KVNamespace, clientId: string, today: string): Promise<void> {
+  // Increment daily request count
+  const reqKey = `daily:requests:${today}`;
+  const currentCount = parseInt((await kv.get(reqKey)) ?? "0", 10);
+  await kv.put(reqKey, String(currentCount + 1), { expirationTtl: ANALYTICS_TTL_SECONDS });
+
+  // Track unique users (append to set if not present)
+  const usersKey = `daily:users:${today}`;
+  const existing = (await kv.get(usersKey)) ?? "";
+  const userSet = new Set(existing ? existing.split(",") : []);
+  if (!userSet.has(clientId)) {
+    userSet.add(clientId);
+    await kv.put(usersKey, Array.from(userSet).join(","), {
+      expirationTtl: ANALYTICS_TTL_SECONDS,
+    });
+  }
+}
+
+/** Get analytics stats for the admin endpoint. */
+async function getAnalyticsStats(kv: KVNamespace): Promise<{
+  todayRequests: number;
+  todayActiveUsers: number;
+  last7DaysActiveUsers: number;
+  dailyBreakdown: Array<{ date: string; requests: number; activeUsers: number }>;
+}> {
+  const today = getTodayUTC();
+  const dates: string[] = [];
+
+  // Generate last 7 days
+  for (let i = 0; i < 7; i++) {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - i);
+    dates.push(d.toISOString().slice(0, 10));
+  }
+
+  // Fetch all data in parallel
+  const [requestCounts, userSets] = await Promise.all([
+    Promise.all(dates.map((d) => kv.get(`daily:requests:${d}`))),
+    Promise.all(dates.map((d) => kv.get(`daily:users:${d}`))),
+  ]);
+
+  const dailyBreakdown = dates.map((date, i) => ({
+    date,
+    requests: parseInt(requestCounts[i] ?? "0", 10),
+    activeUsers: userSets[i] ? userSets[i]!.split(",").filter(Boolean).length : 0,
+  }));
+
+  // Compute unique users across last 7 days
+  const allUsers = new Set<string>();
+  for (const usersStr of userSets) {
+    if (usersStr) {
+      for (const id of usersStr.split(",")) {
+        if (id) allUsers.add(id);
+      }
+    }
+  }
+
+  return {
+    todayRequests: dailyBreakdown[0]?.requests ?? 0,
+    todayActiveUsers: dailyBreakdown[0]?.activeUsers ?? 0,
+    last7DaysActiveUsers: allUsers.size,
+    dailyBreakdown,
   };
 }
 
@@ -80,7 +186,8 @@ async function checkRateLimit(
   kv: KVNamespace | undefined,
   now: number,
 ): Promise<{ allowed: boolean; remaining: number; retryAfter: number }> {
-  const windowStart = Math.floor(now / 1000 / RATE_LIMIT_WINDOW_SECONDS) * RATE_LIMIT_WINDOW_SECONDS;
+  const windowStart =
+    Math.floor(now / 1000 / RATE_LIMIT_WINDOW_SECONDS) * RATE_LIMIT_WINDOW_SECONDS;
   const key = `rate:${clientIp}:${windowStart}`;
   const resets = windowStart + RATE_LIMIT_WINDOW_SECONDS;
 
@@ -192,9 +299,7 @@ function buildPrompt(
     `You translate English vocabulary into natural ${langLabel}. ` +
     "Reply with only the meaning of the word as used in the supplied context. " +
     "No quotes, no transliteration, no explanation, no extra lines.";
-  const user = context
-    ? `Word: ${text}\nContext: ${context}\nMeaning:`
-    : `Word: ${text}\nMeaning:`;
+  const user = context ? `Word: ${text}\nContext: ${context}\nMeaning:` : `Word: ${text}\nMeaning:`;
   return { system, user };
 }
 
@@ -317,9 +422,43 @@ function extractTranslation(payload: unknown): string | null {
 // ----------------------------------------------------------------------------
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const origin = request.headers.get("Origin");
     const allowlist = parseOriginAllowlist(env);
+    const url = new URL(request.url);
+
+    // Admin stats endpoint (no CORS, bearer auth required)
+    if (url.pathname === "/admin/stats" && request.method === "GET") {
+      const authHeader = request.headers.get("Authorization");
+      const expectedToken = env.ADMIN_STATS_TOKEN;
+
+      if (!expectedToken) {
+        return new Response(JSON.stringify({ error: "Stats endpoint not configured" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (!authHeader || authHeader !== `Bearer ${expectedToken}`) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (!env.ANALYTICS_KV) {
+        return new Response(JSON.stringify({ error: "Analytics KV not configured" }), {
+          status: 503,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const stats = await getAnalyticsStats(env.ANALYTICS_KV);
+      return new Response(JSON.stringify(stats), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     // CORS preflight
     if (request.method === "OPTIONS") {
@@ -330,7 +469,6 @@ export default {
     }
 
     // Only POST to /api/translate
-    const url = new URL(request.url);
     if (url.pathname !== "/api/translate") {
       return new Response("Not Found", { status: 404 });
     }
@@ -348,6 +486,7 @@ export default {
     }
 
     const clientIp = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    const clientId = request.headers.get("X-Client-Id");
     const now = Date.now();
 
     // Rate limit
@@ -389,6 +528,15 @@ export default {
         status: 400,
         headers: { "Content-Type": "application/json", ...corsHeaders(origin!) },
       });
+    }
+
+    // Record analytics asynchronously (never blocks or fails the request)
+    if (env.ANALYTICS_KV && isValidUUID(clientId)) {
+      ctx.waitUntil(
+        recordAnalytics(env.ANALYTICS_KV, clientId, getTodayUTC()).catch(() => {
+          // Silently ignore analytics errors
+        }),
+      );
     }
 
     // Call upstream

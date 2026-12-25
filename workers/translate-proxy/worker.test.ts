@@ -22,7 +22,12 @@ interface MockEnv {
 
 // --- Validation tests (extracted logic) ---
 
-function validateRequest(body: unknown): { text: string; context?: string; sourceLang?: string; targetLang?: string } {
+function validateRequest(body: unknown): {
+  text: string;
+  context?: string;
+  sourceLang?: string;
+  targetLang?: string;
+} {
   if (typeof body !== "object" || body === null) {
     throw new Error("Request body must be a JSON object");
   }
@@ -102,7 +107,8 @@ async function checkRateLimit(
   kv: MockEnv["RATE_LIMIT_KV"] | undefined,
   now: number,
 ): Promise<{ allowed: boolean; remaining: number; retryAfter: number }> {
-  const windowStart = Math.floor(now / 1000 / RATE_LIMIT_WINDOW_SECONDS) * RATE_LIMIT_WINDOW_SECONDS;
+  const windowStart =
+    Math.floor(now / 1000 / RATE_LIMIT_WINDOW_SECONDS) * RATE_LIMIT_WINDOW_SECONDS;
   const key = `rate:${clientIp}:${windowStart}`;
   const resets = windowStart + RATE_LIMIT_WINDOW_SECONDS;
 
@@ -181,7 +187,9 @@ describe("translation proxy validation", () => {
   });
 
   it("rejects invalid context type", () => {
-    expect(() => validateRequest({ text: "word", context: 123 })).toThrow("'context' must be a string");
+    expect(() => validateRequest({ text: "word", context: 123 })).toThrow(
+      "'context' must be a string",
+    );
   });
 
   it("rejects context exceeding max length", () => {
@@ -213,7 +221,9 @@ describe("translation proxy CORS", () => {
   });
 
   it("parses multiple origins", () => {
-    const list = parseOriginAllowlist("chrome-extension://abc,http://localhost:5173, https://example.com ");
+    const list = parseOriginAllowlist(
+      "chrome-extension://abc,http://localhost:5173, https://example.com ",
+    );
     expect(list.size).toBe(3);
     expect(list.has("chrome-extension://abc")).toBe(true);
     expect(list.has("http://localhost:5173")).toBe(true);
