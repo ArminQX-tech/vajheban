@@ -23,9 +23,11 @@ dist-extension
 # Playwright MCP artifacts
 .playwright-mcp/
 
-# Wrangler / Cloudflare
+# Wrangler / Cloudflare (local secrets)
 .wrangler/
 .dev.vars
+workers/**/.env
+workers/**/wrangler.toml
 
 # Editor directories and files
 .vscode/*

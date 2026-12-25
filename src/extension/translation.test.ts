@@ -5,6 +5,7 @@ import { createMemoryArea } from "@/features/vocabulary/storage";
 import {
   buildChatCompletionsUrl,
   cleanTranslationText,
+  createProxyProvider,
   createTranslationProviders,
   createTranslator,
   type ChatCompletionsProviderConfig,
@@ -300,5 +301,122 @@ describe("translation cache integration", () => {
       await translator.translate({ word: "Resilience", context: "A different sentence." }),
     ).toEqual({ translation: "تاب‌آوری", provider: "mymemory" });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("proxy provider", () => {
+  it("returns null for empty URL", () => {
+    expect(createProxyProvider("")).toBeNull();
+    expect(createProxyProvider("   ")).toBeNull();
+  });
+
+  it("normalizes endpoint URL", () => {
+    const p1 = createProxyProvider("https://proxy.example.com");
+    expect(p1).not.toBeNull();
+    const req1 = p1!.buildRequest({
+      text: "word",
+      sourceLanguage: "en",
+      targetLanguage: "fa",
+      apiKey: "",
+    });
+    expect(req1.url).toBe("https://proxy.example.com/api/translate");
+
+    const p2 = createProxyProvider("https://proxy.example.com/api/translate");
+    expect(p2).not.toBeNull();
+    const req2 = p2!.buildRequest({
+      text: "word",
+      sourceLanguage: "en",
+      targetLanguage: "fa",
+      apiKey: "",
+    });
+    expect(req2.url).toBe("https://proxy.example.com/api/translate");
+  });
+
+  it("builds correct request body", () => {
+    const provider = createProxyProvider("https://proxy.example.com");
+    expect(provider).not.toBeNull();
+
+    const request = provider!.buildRequest({
+      text: "resilience",
+      context: "Her resilience helped.",
+      sourceLanguage: "en",
+      targetLanguage: "fa",
+      apiKey: "",
+    });
+
+    expect(request.init.method).toBe("POST");
+    const body = JSON.parse(request.init.body as string);
+    expect(body.text).toBe("resilience");
+    expect(body.context).toBe("Her resilience helped.");
+    expect(body.sourceLang).toBe("en");
+    expect(body.targetLang).toBe("fa");
+  });
+
+  it("parses proxy response", () => {
+    const provider = createProxyProvider("https://proxy.example.com");
+    expect(provider).not.toBeNull();
+
+    expect(provider!.parseResponse({ translation: "تاب‌آوری" })).toBe("تاب‌آوری");
+    expect(provider!.parseResponse({ error: "failed" })).toBeNull();
+    expect(provider!.parseResponse(null)).toBeNull();
+  });
+});
+
+describe("fallback order with settings", () => {
+  it("prioritizes BYOK > proxy > configured > MyMemory", () => {
+    // With both BYOK and proxy
+    const full = createTranslationProviders(
+      [chatEntry({ id: "configured" })],
+      { apiKey: "user-key", proxyUrl: "https://proxy.example.com" },
+    );
+    expect(full.map((p) => p.id)).toEqual([
+      "byok-direct",
+      "proxy",
+      "configured",
+      "mymemory",
+    ]);
+
+    // With only proxy
+    const proxyOnly = createTranslationProviders(
+      [chatEntry({ id: "configured" })],
+      { proxyUrl: "https://proxy.example.com" },
+    );
+    expect(proxyOnly.map((p) => p.id)).toEqual(["proxy", "configured", "mymemory"]);
+
+    // With only BYOK
+    const byokOnly = createTranslationProviders(
+      [chatEntry({ id: "configured" })],
+      { apiKey: "user-key" },
+    );
+    expect(byokOnly.map((p) => p.id)).toEqual(["byok-direct", "configured", "mymemory"]);
+
+    // With neither
+    const none = createTranslationProviders([chatEntry({ id: "configured" })]);
+    expect(none.map((p) => p.id)).toEqual(["configured", "mymemory"]);
+  });
+
+  it("proxy provider is used when BYOK fails", async () => {
+    const calls: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("nfrp.io")) return jsonResponse({ error: "unauthorized" }, 401);
+      if (url.includes("proxy.example")) return jsonResponse({ translation: "تاب‌آوری" });
+      return myMemoryResponse();
+    });
+
+    const translator = createTranslator({
+      providers: createTranslationProviders(
+        [],
+        { apiKey: "bad-key", proxyUrl: "https://proxy.example.com" },
+      ),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      onError: () => {},
+    });
+
+    const result = await translator.translate({ word: "resilience" });
+    expect(result).toEqual({ translation: "تاب‌آوری", provider: "proxy" });
+    expect(calls[0]).toContain("nfrp.io");
+    expect(calls[1]).toContain("proxy.example");
   });
 });

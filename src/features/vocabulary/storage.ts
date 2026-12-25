@@ -16,11 +16,23 @@ export type Settings = {
   audioEnabled: boolean;
   /** When false the content script hides its selection chip and ignores page actions. */
   extensionEnabled: boolean;
+  /**
+   * User-provided BYOK API key for direct translation (highest priority).
+   * Never persisted to code — stored only in chrome.storage / localStorage.
+   */
+  translationApiKey?: string;
+  /**
+   * Proxy endpoint URL for secure translation through a server-side proxy.
+   * Falls back to the keyless MyMemory provider when blank.
+   */
+  translationProxyUrl?: string;
 };
 
 export const defaultSettings: Settings = {
   audioEnabled: true,
   extensionEnabled: true,
+  translationApiKey: "",
+  translationProxyUrl: "",
 };
 
 /** Minimal async key/value area shared by chrome.storage.local and localStorage. */
@@ -258,6 +270,14 @@ export function parseSettings(value: unknown): Settings {
       typeof candidate["extensionEnabled"] === "boolean"
         ? candidate["extensionEnabled"]
         : defaultSettings.extensionEnabled,
+    translationApiKey:
+      typeof candidate["translationApiKey"] === "string"
+        ? candidate["translationApiKey"]
+        : (defaultSettings.translationApiKey ?? ""),
+    translationProxyUrl:
+      typeof candidate["translationProxyUrl"] === "string"
+        ? candidate["translationProxyUrl"]
+        : (defaultSettings.translationProxyUrl ?? ""),
   };
 }
 

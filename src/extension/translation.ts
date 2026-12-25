@@ -292,17 +292,93 @@ const myMemoryProvider: TranslationProvider = {
 };
 
 /**
- * Resolve the configured entries into the ordered provider chain, dropping
- * incomplete entries and appending the keyless MyMemory fallback.
+ * Translation proxy provider. Sends requests to a server-side proxy that holds
+ * the real API key. The proxy endpoint is configured via settings; this avoids
+ * embedding sensitive keys in the extension bundle.
+ */
+export function createProxyProvider(proxyUrl: string): TranslationProvider | null {
+  const url = proxyUrl.trim();
+  if (!url) return null;
+
+  // Normalize URL — ensure it ends with /api/translate
+  const normalized = url.replace(/\/+$/, "");
+  const endpoint = normalized.endsWith("/api/translate")
+    ? normalized
+    : `${normalized}/api/translate`;
+
+  return {
+    id: "proxy",
+    label: `Proxy (${new URL(endpoint).host})`,
+    requiresKey: false, // key is on server side
+    timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS * 2, // allow proxy + upstream time
+    buildRequest: ({ text, context, sourceLanguage, targetLanguage }) => ({
+      url: endpoint,
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text,
+          context: context ?? undefined,
+          sourceLang: sourceLanguage,
+          targetLang: targetLanguage,
+        }),
+      },
+    }),
+    parseResponse: (payload) => {
+      if (!isRecord(payload)) return null;
+      const translation = asString(payload["translation"]);
+      return translation ?? null;
+    },
+  };
+}
+
+/**
+ * Settings-based translation provider options.
+ */
+export type TranslationProviderSettings = {
+  /** User-provided BYOK API key for direct calls (highest priority). */
+  apiKey?: string;
+  /** Proxy endpoint URL (second priority after BYOK). */
+  proxyUrl?: string;
+};
+
+/**
+ * Resolve the configured entries into the ordered provider chain:
+ * 1. User BYOK key (if set) — creates a direct chat-completions provider
+ * 2. Proxy endpoint (if set) — server-side API key
+ * 3. Configured CHAT_COMPLETIONS_PROVIDERS entries
+ * 4. Keyless MyMemory fallback (always last)
  */
 export function createTranslationProviders(
   entries: readonly ChatCompletionsProviderConfig[] = CHAT_COMPLETIONS_PROVIDERS,
+  settings?: TranslationProviderSettings,
 ): TranslationProvider[] {
   const providers: TranslationProvider[] = [];
+
+  // 1. BYOK direct provider (highest priority)
+  if (settings?.apiKey?.trim()) {
+    const byokProvider = createChatCompletionsProvider({
+      id: "byok-direct",
+      endpoint: "https://api.nfrp.io/v1",
+      model: "glm-4-flash",
+      apiKey: settings.apiKey.trim(),
+    });
+    if (byokProvider) providers.push(byokProvider);
+  }
+
+  // 2. Proxy endpoint (second priority)
+  if (settings?.proxyUrl?.trim()) {
+    const proxyProvider = createProxyProvider(settings.proxyUrl);
+    if (proxyProvider) providers.push(proxyProvider);
+  }
+
+  // 3. Configured entries from code
   for (const entry of entries) {
     const provider = createChatCompletionsProvider(entry);
     if (provider) providers.push(provider);
   }
+
+  // 4. Keyless fallback
   providers.push(myMemoryProvider);
   return providers;
 }
