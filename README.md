@@ -3,16 +3,12 @@
 [![Latest release](https://img.shields.io/github/v/release/ArminQX-tech/vajheban?style=flat-square&logo=github)](https://github.com/ArminQX-tech/vajheban/releases/latest)
 [![GitHub Downloads](https://img.shields.io/github/downloads/ArminQX-tech/vajheban/total?style=flat-square&logo=github&label=downloads)](https://github.com/ArminQX-tech/vajheban/releases)
 
-> **Release status:** The initial source is ready, but the **v1.0.0 GitHub
-> Release has not been published yet**. The download links below are prepared
-> and will become active once the release is published:
->
-> - **Latest ZIP (future):** <https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip>
-> - **All releases (future):** <https://github.com/ArminQX-tech/vajheban/releases>
->
-> Until then, build the shareable `vocavault-v1.0.0.zip` locally with
-> `npm run package:extension`, or install `dist-extension/` directly using the
-> manual Chrome steps below.
+[**⬇ Download VocaVault v1.0.0 (vocavault-v1.0.0.zip)**](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
+
+All releases are listed at
+<https://github.com/ArminQX-tech/vajheban/releases>. You can also build the
+shareable `vocavault-v1.0.0.zip` locally with `npm run package:extension`, or
+install `dist-extension/` directly using the manual Chrome steps below.
 
 VocaVault is a Manifest V3 Chrome extension for building a personal English
 vocabulary vault while you read the web. Highlight a word to capture it with
@@ -68,17 +64,16 @@ no sync service.
 
 ### Manual Chrome install (Load unpacked)
 
-Use this flow for either a downloaded release ZIP (once published) or the
-locally built `vocavault-v1.0.0.zip`:
+Use this flow for either the released ZIP from GitHub or the locally built
+`vocavault-v1.0.0.zip`:
 
 1. Obtain `vocavault-v1.0.0.zip`:
-   - **From a local build (available now):** run the build commands below;
-     `npm run package:extension` writes `vocavault-v1.0.0.zip` at the repo root.
-   - **From GitHub Releases (future):** once the v1.0.0 release is published,
-     download
+   - **From GitHub Releases:** download
      [`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
      or browse
      [all releases](https://github.com/ArminQX-tech/vajheban/releases).
+   - **From a local build:** run the build commands below;
+     `npm run package:extension` writes `vocavault-v1.0.0.zip` at the repo root.
 2. Extract the ZIP to a permanent folder. The extracted folder must contain
    `manifest.json` at its root (do not select the ZIP itself).
 3. Open `chrome://extensions` in Chrome.
@@ -221,9 +216,9 @@ Speech, Priority, Status, Source URL, Created At.
 - Source: <https://github.com/ArminQX-tech/vajheban>
 - Issues & feature requests:
   <https://github.com/ArminQX-tech/vajheban/issues>
-- Releases (links become active once the v1.0.0 release is published):
+- Releases:
   <https://github.com/ArminQX-tech/vajheban/releases>
-- Direct future ZIP link:
+- Direct ZIP download:
   <https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip>
 - Release notes: [`RELEASE_NOTES_v1.0.0.md`](./RELEASE_NOTES_v1.0.0.md)
 - Architecture notes: [`HANDOFF.md`](./HANDOFF.md) and [`AGENTS.md`](./AGENTS.md)

@@ -1,7 +1,8 @@
 # VocaVault v1.0.0 — Release Notes
 
 **Release date:** 2026-12-25
-**Download:** [vocavault-v1.0.0.zip](https://github.com/ArminQX-tech/vajheban/releases/download/v1.0.0/vocavault-v1.0.0.zip)
+**Download:** [vocavault-v1.0.0.zip](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip)
+**Releases page:** <https://github.com/ArminQX-tech/vajheban/releases>
 **Requires:** Chrome / Chromium 120+ (Manifest V3)
 
 VocaVault is a local-first Chrome extension for collecting English vocabulary
@@ -84,24 +85,32 @@ exporting your collection as CSV, TSV, JSON, or PDF.
 
 - All vocabulary, settings, cache, and the install ID stay in
   `chrome.storage.local` on your device.
-- A random UUID v4 install ID (`vocavault.installId.v1`) is generated locally
-  and sent as `X-Client-Id` on translation proxy requests.
-- Optional proxy analytics store only daily request counts and unique install
-  IDs in Cloudflare KV, with a **35-day TTL**.
+- A random UUID v4 install ID (`installId`, stored locally as
+  `vocavault.installId.v1`) is generated locally and sent as `X-Client-Id` on
+  translation proxy requests. It contains no personal information.
+- Optional proxy analytics use the Cloudflare KV binding `ANALYTICS_KV` and
+  store only daily request counts and unique install IDs, with a **35-day TTL**
+  (`ANALYTICS_TTL_SECONDS = 35 × 24 × 60 × 60`).
 - No PII, no browsing history, no page content collection, and no automatic
   translation when opening the popup/dashboard or selecting text.
 - Rate limiting uses a short-lived per-IP counter; IPs are not stored in
   analytics.
+- No ads, no third-party tracking scripts, and no account or sync service.
 
 ## Installation
 
 ### Manual install from the release ZIP
 
-1. Download [`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/download/v1.0.0/vocavault-v1.0.0.zip).
-2. Extract it to a permanent folder (the folder must contain `manifest.json`).
-3. Open `chrome://extensions`, enable **Developer mode**, click **Load
-   unpacked**, and select the extracted folder.
-4. Pin VocaVault and click its toolbar icon to open the popup.
+1. Download
+   [`vocavault-v1.0.0.zip`](https://github.com/ArminQX-tech/vajheban/releases/latest/download/vocavault-v1.0.0.zip).
+2. Extract the ZIP to a permanent folder. The extracted folder must contain
+   `manifest.json` at its root (do not select the ZIP itself).
+3. Open `chrome://extensions` in Chrome (version 120 or newer) and enable
+   **Developer mode** (top right).
+4. Click **Load unpacked** and select the extracted folder.
+5. Pin VocaVault from the extensions menu and click its toolbar icon to open
+   the popup; use **Open full dashboard** for the workspace and **Translator**
+   tab.
 
 ### Build from source
 
