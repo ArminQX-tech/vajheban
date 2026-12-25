@@ -301,6 +301,8 @@ export function VocabularyWorkspace() {
           onOpenChange={setSettingsOpen}
           audioEnabled={vault.settings.audioEnabled}
           onAudioEnabledChange={(enabled) => void vault.setAudioEnabled(enabled)}
+          translationProxyUrl={vault.settings.translationProxyUrl ?? ""}
+          onTranslationProxyUrlChange={(url) => void vault.setTranslationProxyUrl(url)}
           storageKind={vault.storageKind}
         />
 

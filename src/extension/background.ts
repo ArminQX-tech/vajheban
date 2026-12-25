@@ -6,13 +6,26 @@ import {
 } from "@/features/vocabulary/storage";
 
 import { lookupDictionaryDetails } from "./dictionary";
-import { createTranslator } from "./translation";
+import { createTranslator, DEFAULT_TRANSLATION_PROXY_URL } from "./translation";
 import { createWorkerController } from "./worker";
 
 const area = resolveStorageArea().area;
 const store = createVocabularyStore(area);
+
+/** Read translation settings from storage, defaulting to the deployed proxy. */
+async function readTranslationSettings(): Promise<{ apiKey?: string; proxyUrl?: string }> {
+  const settings = await store.readSettings();
+  const apiKey = settings.translationApiKey?.trim();
+  const proxyUrl = settings.translationProxyUrl?.trim() || DEFAULT_TRANSLATION_PROXY_URL;
+  return {
+    ...(apiKey ? { apiKey } : {}),
+    proxyUrl,
+  };
+}
+
 const translator = createTranslator({
   area,
+  settingsReader: readTranslationSettings,
   onError: (message, error) => {
     console.warn(`[vocavault] ${message}`, error);
   },

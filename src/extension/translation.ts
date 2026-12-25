@@ -98,12 +98,18 @@ export const CHAT_COMPLETIONS_PROVIDERS: ChatCompletionsProviderConfig[] = [
 export type CreateTranslatorOptions = {
   area?: StorageArea;
   providers?: TranslationProvider[];
+  /** Read settings from storage on each translate call to pick up proxy URL changes. */
+  settingsReader?: () => Promise<{ apiKey?: string; proxyUrl?: string }>;
   fetchImpl?: typeof fetch;
   now?: () => number;
   isOnline?: () => boolean;
   onError?: (message: string, error: unknown) => void;
   maxCacheEntries?: number;
 };
+
+/** Default proxy URL for the deployed Cloudflare Worker. */
+export const DEFAULT_TRANSLATION_PROXY_URL =
+  "https://vocavault-translate-proxy.vocavault-proxy.workers.dev";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -427,9 +433,13 @@ async function requestTranslation(
  * User-transparent translator: cache first, then the ordered provider chain.
  * Returns `null` instead of throwing so a word can still be saved with the
  * existing `Needs translation` state.
+ *
+ * When `settingsReader` is provided, reads proxy URL and BYOK key from storage
+ * on each call, allowing dynamic configuration without restarting the worker.
  */
 export function createTranslator(options: CreateTranslatorOptions = {}): Translator {
-  const providers = options.providers ?? TRANSLATION_PROVIDERS;
+  const staticProviders = options.providers ?? TRANSLATION_PROVIDERS;
+  const settingsReader = options.settingsReader;
   const fetchImpl =
     options.fetchImpl ?? (typeof fetch === "function" ? fetch.bind(globalThis) : undefined);
   const now = options.now ?? (() => Date.now());
@@ -464,6 +474,17 @@ export function createTranslator(options: CreateTranslatorOptions = {}): Transla
 
       if (!isOnline()) return { translation: null, provider: null };
       if (!fetchImpl) return { translation: null, provider: null };
+
+      // Read settings dynamically to pick up proxy URL changes
+      let providers = staticProviders;
+      if (settingsReader) {
+        try {
+          const settings = await settingsReader();
+          providers = createTranslationProviders(CHAT_COMPLETIONS_PROVIDERS, settings);
+        } catch {
+          // Fall back to static providers on settings read failure
+        }
+      }
 
       for (const provider of providers) {
         const apiKey = provider.apiKey?.trim() ?? "";

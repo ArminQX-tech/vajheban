@@ -1649,6 +1649,33 @@ h1 {
   font-family: inherit;
   color: var(--foreground);
 }
+.settings-section {
+  padding: 15px 0;
+  border-bottom: 1px solid var(--border);
+}
+.settings-label {
+  display: block;
+  margin-bottom: 10px;
+}
+.settings-label strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.settings-label small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+}
+.settings-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-input {
+  flex: 1;
+  font-size: 12px;
+}
 .detail-word {
   font-size: 27px;
 }
