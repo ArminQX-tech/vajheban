@@ -85,6 +85,38 @@ click the reload icon on the VocaVault card in `chrome://extensions`.
 نسخهٔ جدید جایگزین کنید و در `chrome://extensions` روی آیکون بارگذاری مجدد
 (Reload) کارت VocaVault کلیک کنید.
 
+### Install screenshots (اسکرین‌شات‌های نصب)
+
+Captured from a clean Chrome profile with the published `vocavault-v1.0.0.zip`
+(no personal data). / گرفته‌شده از یک پروفایل تمیز Chrome با فایل منتشرشدهٔ
+`vocavault-v1.0.0.zip` (بدون هیچ دادهٔ شخصی).
+
+1. Extract the ZIP — `manifest.json` sits at the folder root. / استخراج ZIP —
+   فایل `manifest.json` در ریشهٔ پوشه است.
+
+   ![Extracted folder with manifest.json at the root](docs/install-screenshots/01-extract-folder.png)
+
+2. Open `chrome://extensions` and enable **Developer mode**. / صفحهٔ
+   `chrome://extensions` را باز کنید و **Developer mode** را روشن کنید.
+
+   ![chrome://extensions with Developer mode enabled](docs/install-screenshots/02-chrome-extensions-dev-mode.png)
+
+3. Click **Load unpacked** and select the extracted folder — VocaVault 1.0.0
+   appears, enabled. / روی **Load unpacked** کلیک کنید و پوشهٔ استخراج‌شده را
+   انتخاب کنید؛ VocaVault نسخهٔ ۱.۰.۰ فعال ظاهر می‌شود.
+
+   ![VocaVault loaded and enabled](docs/install-screenshots/03-load-unpacked-loaded.png)
+
+4. The compact popup (GitHub link in the footer; no embedded translator). /
+   پاپ‌آپ فشرده (لینک GitHub در فوتر؛ مترجم داخل پاپ‌آپ نیست).
+
+   ![Compact popup](docs/install-screenshots/04-popup-compact.png)
+
+5. The full dashboard with the **Translator** workspace active. / داشبورد کامل
+   با فضای کاری **Translator** فعال.
+
+   ![Dashboard Translator workspace](docs/install-screenshots/05-dashboard-translator.png)
+
 ## How to Use (نحوهٔ استفاده)
 
 ### English
