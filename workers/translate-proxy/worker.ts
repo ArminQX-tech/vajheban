@@ -292,12 +292,18 @@ function validateRequest(body: unknown): TranslationRequest {
 function buildPrompt(
   text: string,
   context: string | undefined,
+  sourceLang: string,
   targetLang: string,
 ): { system: string; user: string } {
-  const langLabel = targetLang === "fa" ? "Persian (فارسی)" : targetLang;
+  // Determine language labels
+  const sourceLabel =
+    sourceLang === "fa" ? "Persian (فارسی)" : sourceLang === "en" ? "English" : sourceLang;
+  const targetLabel =
+    targetLang === "fa" ? "Persian (فارسی)" : targetLang === "en" ? "English" : targetLang;
+
   const system =
-    `You translate English vocabulary into natural ${langLabel}. ` +
-    "Reply with only the meaning of the word as used in the supplied context. " +
+    `You translate ${sourceLabel} vocabulary into natural ${targetLabel}. ` +
+    "Reply with only the translation/meaning as used in the supplied context. " +
     "No quotes, no transliteration, no explanation, no extra lines.";
   const user = context ? `Word: ${text}\nContext: ${context}\nMeaning:` : `Word: ${text}\nMeaning:`;
   return { system, user };
@@ -315,8 +321,9 @@ async function callUpstream(
   const baseUrl = (env.NARA_ROUTER_ENDPOINT ?? DEFAULT_UPSTREAM_ENDPOINT).replace(/\/+$/, "");
   const url = `${baseUrl}/chat/completions`;
   const model = env.NARA_ROUTER_MODEL ?? DEFAULT_MODEL;
+  const sourceLang = req.sourceLang ?? "en";
   const targetLang = req.targetLang ?? "fa";
-  const { system, user } = buildPrompt(req.text, req.context, targetLang);
+  const { system, user } = buildPrompt(req.text, req.context, sourceLang, targetLang);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
