@@ -22,7 +22,7 @@ export interface Env {
   NARA_ROUTER_API_KEY: string;
   /** Model id served by the upstream (e.g. "glm-4-flash"). */
   NARA_ROUTER_MODEL?: string;
-  /** Base URL for the upstream (default: https://api.nfrp.io/v1). */
+  /** Base URL for the upstream (default: https://router.bynara.id/v1). */
   NARA_ROUTER_ENDPOINT?: string;
   /** Comma-separated allowed origins, e.g. "chrome-extension://abc123,http://localhost:5173". */
   ALLOWED_ORIGINS?: string;
@@ -40,8 +40,15 @@ const ALLOWED_METHODS = new Set(["POST", "OPTIONS"]);
 /** Default rate-limit window (seconds). */
 const RATE_LIMIT_WINDOW_SECONDS = 60;
 
-/** Max requests per window per client IP. */
+/** Max requests per window per client (install ID when present, else IP). */
 const RATE_LIMIT_MAX_REQUESTS = 30;
+
+/**
+ * Max requests per window per IP across all clients. Higher than the
+ * per-client cap so shared networks (university NAT, VPN exits) do not
+ * starve every user behind one address.
+ */
+const RATE_LIMIT_MAX_REQUESTS_PER_IP = 120;
 
 /** Upstream request timeout (ms). */
 const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -70,10 +77,20 @@ function parseOriginAllowlist(env: Env): Set<string> {
   );
 }
 
+/**
+ * Browser-extension origins. Unpacked installs get a per-machine extension
+ * ID (the manifest carries no pinned "key"), so an exact allowlist can never
+ * cover every user — any well-formed extension origin is accepted and abuse
+ * is bounded by the rate limits below instead.
+ */
+const EXTENSION_ORIGIN_PATTERN =
+  /^(?:chrome-extension|moz-extension|safari-web-extension):\/\/[a-z0-9-]{16,64}$/;
+
 function isCorsAllowed(origin: string | null, allowlist: Set<string>): boolean {
   if (!origin) return false;
   const normalized = origin.toLowerCase();
-  if (allowlist.size === 0) return false; // deny all if no allowlist
+  if (EXTENSION_ORIGIN_PATTERN.test(normalized)) return true;
+  if (allowlist.size === 0) return false; // deny non-extension origins if no allowlist
   return allowlist.has(normalized);
 }
 
@@ -182,13 +199,14 @@ async function getAnalyticsStats(kv: KVNamespace): Promise<{
 // ----------------------------------------------------------------------------
 
 async function checkRateLimit(
-  clientIp: string,
+  identity: string,
   kv: KVNamespace | undefined,
   now: number,
+  maxRequests: number = RATE_LIMIT_MAX_REQUESTS,
 ): Promise<{ allowed: boolean; remaining: number; retryAfter: number }> {
   const windowStart =
     Math.floor(now / 1000 / RATE_LIMIT_WINDOW_SECONDS) * RATE_LIMIT_WINDOW_SECONDS;
-  const key = `rate:${clientIp}:${windowStart}`;
+  const key = `rate:${identity}:${windowStart}`;
   const resets = windowStart + RATE_LIMIT_WINDOW_SECONDS;
 
   let count = 0;
@@ -204,13 +222,13 @@ async function checkRateLimit(
       // purge stale entries
       for (const k of memoryRateLimit.keys()) {
         const parts = k.split(":");
-        const storedWindow = parseInt(parts[2] ?? "0", 10);
+        const storedWindow = parseInt(parts[parts.length - 1] ?? "0", 10);
         if (storedWindow < windowStart) memoryRateLimit.delete(k);
       }
     }
   }
 
-  if (count >= RATE_LIMIT_MAX_REQUESTS) {
+  if (count >= maxRequests) {
     return { allowed: false, remaining: 0, retryAfter: resets - Math.floor(now / 1000) };
   }
 
@@ -223,7 +241,7 @@ async function checkRateLimit(
     memoryRateLimit.set(key, { count: newCount, resets });
   }
 
-  return { allowed: true, remaining: RATE_LIMIT_MAX_REQUESTS - newCount, retryAfter: 0 };
+  return { allowed: true, remaining: maxRequests - newCount, retryAfter: 0 };
 }
 
 // ----------------------------------------------------------------------------
@@ -301,11 +319,18 @@ function buildPrompt(
   const targetLabel =
     targetLang === "fa" ? "Persian (فارسی)" : targetLang === "en" ? "English" : targetLang;
 
-  const system =
-    `You translate ${sourceLabel} vocabulary into natural ${targetLabel}. ` +
-    "Reply with only the translation/meaning as used in the supplied context. " +
-    "No quotes, no transliteration, no explanation, no extra lines.";
-  const user = context ? `Word: ${text}\nContext: ${context}\nMeaning:` : `Word: ${text}\nMeaning:`;
+  const isSingleWord = !/\s/.test(text.trim());
+  const system = isSingleWord
+    ? `You translate ${sourceLabel} vocabulary into natural ${targetLabel}. ` +
+      "Reply with only the translation/meaning as used in the supplied context. " +
+      "No quotes, no transliteration, no explanation, no extra lines."
+    : `You translate ${sourceLabel} text into natural ${targetLabel}. ` +
+      "Reply with only the full translation, preserving the original line breaks. " +
+      "No quotes, no transliteration, no explanation.";
+  const label = isSingleWord ? "Word" : "Text";
+  const user = context
+    ? `${label}: ${text}\nContext: ${context}\nMeaning:`
+    : `${label}: ${text}\nMeaning:`;
   return { system, user };
 }
 
@@ -338,7 +363,9 @@ async function callUpstream(
       body: JSON.stringify({
         model,
         temperature: 0,
-        max_tokens: 80,
+        // Scale with input length so sentence translations are not truncated;
+        // a single word still gets a small, fast budget.
+        max_tokens: Math.min(1024, Math.max(80, req.text.length * 2)),
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -376,7 +403,7 @@ async function callUpstream(
     }
 
     const payload = (await response.json()) as unknown;
-    const translation = extractTranslation(payload);
+    const translation = extractTranslation(payload, /\s/.test(req.text.trim()));
     return { translation, error: translation ? null : "No translation in upstream response" };
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
@@ -388,7 +415,7 @@ async function callUpstream(
   }
 }
 
-function extractTranslation(payload: unknown): string | null {
+function extractTranslation(payload: unknown, keepMultiline = false): string | null {
   if (typeof payload !== "object" || payload === null) return null;
   const obj = payload as Record<string, unknown>;
   const choices = obj["choices"];
@@ -404,16 +431,21 @@ function extractTranslation(payload: unknown): string | null {
 
   // Clean common model artifacts
   let cleaned = content.trim();
+  // Strip reasoning blocks some models emit inline
+  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  cleaned = cleaned.replace(/^<think>[\s\S]*$/i, "").trim();
   // Strip markdown fences
   const fenced = cleaned.match(/^```[a-z]*\s*([\s\S]*?)\s*```$/i);
   if (fenced?.[1]) cleaned = fenced[1].trim();
-  // Take first non-empty line
-  const firstLine = cleaned
-    .split("\n")
-    .map((l) => l.trim())
-    .find((l) => l.length > 0);
-  if (!firstLine) return null;
-  cleaned = firstLine;
+  if (!keepMultiline) {
+    // A single word's meaning is one line; drop any extra explanation lines.
+    const firstLine = cleaned
+      .split("\n")
+      .map((l) => l.trim())
+      .find((l) => l.length > 0);
+    if (!firstLine) return null;
+    cleaned = firstLine;
+  }
   // Strip common prefixes
   cleaned = cleaned.replace(
     /^(?:persian|farsi|meaning|translation|ترجمه|معنی|فارسی)\s*[:：\-–—]\s*/i,
@@ -496,8 +528,18 @@ export default {
     const clientId = request.headers.get("X-Client-Id");
     const now = Date.now();
 
-    // Rate limit
-    const rateResult = await checkRateLimit(clientIp, env.RATE_LIMIT_KV, now);
+    // Rate limit per client first (install ID when valid), then a looser
+    // per-IP cap so shared networks are not starved by one address.
+    const clientIdentity = isValidUUID(clientId) ? `client:${clientId}` : `ip:${clientIp}`;
+    let rateResult = await checkRateLimit(clientIdentity, env.RATE_LIMIT_KV, now);
+    if (rateResult.allowed && clientIdentity.startsWith("client:")) {
+      rateResult = await checkRateLimit(
+        `ip:${clientIp}`,
+        env.RATE_LIMIT_KV,
+        now,
+        RATE_LIMIT_MAX_REQUESTS_PER_IP,
+      );
+    }
     const rateLimitHeaders: HeadersInit = {
       "X-RateLimit-Limit": String(RATE_LIMIT_MAX_REQUESTS),
       "X-RateLimit-Remaining": String(rateResult.remaining),

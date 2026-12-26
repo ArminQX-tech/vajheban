@@ -164,7 +164,11 @@ export function buildTranslationPrompt(
 
 /** Models add quotes, labels, or code fences; strip those before caching. */
 export function cleanTranslationText(raw: string): string {
-  let text = raw.replace(/\r\n?/g, "\n").trim();
+  let text = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/^\s*<think>[\s\S]*$/i, "")
+    .trim();
 
   const fenced = text.match(/^```[a-z]*\s*([\s\S]*?)\s*```$/i);
   if (fenced?.[1]) text = fenced[1].trim();
@@ -322,7 +326,9 @@ export function createProxyProvider(
     id: "proxy",
     label: `Proxy (${new URL(endpoint).host})`,
     requiresKey: false, // key is on server side
-    timeoutMs: DEFAULT_PROVIDER_TIMEOUT_MS * 2, // allow proxy + upstream time
+    // The proxy allows its upstream 15s; wait a little longer than that so a
+    // slow-but-successful proxy reply is not abandoned for the fallback.
+    timeoutMs: 18_000,
     buildRequest: ({ text, context, sourceLanguage, targetLanguage }) => {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -348,7 +354,8 @@ export function createProxyProvider(
     parseResponse: (payload) => {
       if (!isRecord(payload)) return null;
       const translation = asString(payload["translation"]);
-      return translation ?? null;
+      if (!translation) return null;
+      return cleanTranslationText(translation) || null;
     },
   };
 }
@@ -382,8 +389,10 @@ export function createTranslationProviders(
   if (settings?.apiKey?.trim()) {
     const byokProvider = createChatCompletionsProvider({
       id: "byok-direct",
-      endpoint: "https://api.nfrp.io/v1",
-      model: "glm-4-flash",
+      // Same upstream/model the deployed proxy uses; the old api.nfrp.io
+      // endpoint no longer resolves.
+      endpoint: "https://router.bynara.id/v1",
+      model: "glm-5.3-flash-free",
       apiKey: settings.apiKey.trim(),
     });
     if (byokProvider) providers.push(byokProvider);
@@ -483,10 +492,18 @@ export function createTranslator(options: CreateTranslatorOptions = {}): Transla
       const requestedTarget = (input.target ?? TRANSLATION_TARGET_LANGUAGE).trim().toLowerCase();
       const targetLanguage = requestedTarget || TRANSLATION_TARGET_LANGUAGE;
       const cacheKey = createTranslationCacheKey(word, input.context, targetLanguage);
+      // Context-specific entries win, but a context-free entry for the same
+      // word is still a good answer and avoids burning provider quota when
+      // the same word shows up in a different sentence.
+      const plainCacheKey = createTranslationCacheKey(word, undefined, targetLanguage);
 
       if (cache) {
         const cached = await cache.get(cacheKey).catch(() => null);
         if (cached) return { translation: cached, provider: "cache" };
+        if (plainCacheKey !== cacheKey) {
+          const plain = await cache.get(plainCacheKey).catch(() => null);
+          if (plain) return { translation: plain, provider: "cache" };
+        }
       }
 
       if (!isOnline()) return { translation: null, provider: null };

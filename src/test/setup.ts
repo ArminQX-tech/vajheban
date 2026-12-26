@@ -1,23 +1,29 @@
 import "@testing-library/jest-dom/vitest";
 
-Object.defineProperty(window, "scrollTo", {
-  writable: true,
-  value: () => {},
-});
+// Worker tests run in a plain Node environment without a DOM; only install
+// the browser stubs when one exists.
+const hasDom = typeof window !== "undefined";
 
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => {},
-  }),
-});
+if (hasDom)
+  Object.defineProperty(window, "scrollTo", {
+    writable: true,
+    value: () => {},
+  });
+
+if (hasDom)
+  Object.defineProperty(window, "matchMedia", {
+    writable: true,
+    value: (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => {},
+    }),
+  });
 
 // Radix primitives probe these APIs; jsdom does not implement them.
 if (!("ResizeObserver" in globalThis)) {
@@ -33,7 +39,7 @@ if (!("ResizeObserver" in globalThis)) {
   });
 }
 
-if (!Element.prototype.scrollIntoView) {
+if (hasDom && !Element.prototype.scrollIntoView) {
   Object.defineProperty(Element.prototype, "scrollIntoView", {
     writable: true,
     configurable: true,
@@ -41,7 +47,7 @@ if (!Element.prototype.scrollIntoView) {
   });
 }
 
-if (!Element.prototype.hasPointerCapture) {
+if (hasDom && !Element.prototype.hasPointerCapture) {
   Object.defineProperty(Element.prototype, "hasPointerCapture", {
     writable: true,
     configurable: true,
@@ -49,7 +55,7 @@ if (!Element.prototype.hasPointerCapture) {
   });
 }
 
-if (!Element.prototype.releasePointerCapture) {
+if (hasDom && !Element.prototype.releasePointerCapture) {
   Object.defineProperty(Element.prototype, "releasePointerCapture", {
     writable: true,
     configurable: true,

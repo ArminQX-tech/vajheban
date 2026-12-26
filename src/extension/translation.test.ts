@@ -393,7 +393,7 @@ describe("fallback order with settings", () => {
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
-      if (url.includes("nfrp.io")) return jsonResponse({ error: "unauthorized" }, 401);
+      if (url.includes("bynara.id")) return jsonResponse({ error: "unauthorized" }, 401);
       if (url.includes("proxy.example")) return jsonResponse({ translation: "تاب‌آوری" });
       return myMemoryResponse();
     });
@@ -409,7 +409,7 @@ describe("fallback order with settings", () => {
 
     const result = await translator.translate({ word: "resilience" });
     expect(result).toEqual({ translation: "تاب‌آوری", provider: "proxy" });
-    expect(calls[0]).toContain("nfrp.io");
+    expect(calls[0]).toContain("bynara.id");
     expect(calls[1]).toContain("proxy.example");
   });
 });

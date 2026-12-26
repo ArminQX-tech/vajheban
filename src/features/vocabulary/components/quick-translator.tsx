@@ -30,8 +30,11 @@ type QuickTranslatorProps = {
 };
 
 const MYMEMORY_ENDPOINT = "https://api.mymemory.translated.net/get";
-const PROXY_TIMEOUT_MS = 12_000;
-const MYMEMORY_TIMEOUT_MS = 8_000;
+// The proxy allows its upstream 15s; wait a little longer than that.
+const PROXY_TIMEOUT_MS = 18_000;
+const MYMEMORY_TIMEOUT_MS = 6_000;
+/** The proxy rejects longer input; surface the limit instead of failing. */
+const MAX_INPUT_LENGTH = 500;
 
 function decodeHtmlEntities(text: string): string {
   return text
@@ -48,7 +51,10 @@ function decodeHtmlEntities(text: string): string {
 
 function normalizeTranslation(raw: unknown, sourceText: string): string | null {
   if (typeof raw !== "string") return null;
-  const cleaned = decodeHtmlEntities(raw).trim();
+  const cleaned = decodeHtmlEntities(raw)
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/^\s*<think>[\s\S]*$/i, "")
+    .trim();
   if (!cleaned) return null;
   if (/MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE|NO QUERY SPECIFIED/i.test(cleaned)) {
     return null;
@@ -141,6 +147,13 @@ export function QuickTranslator({
   const [direction, setDirection] = useState<TranslationDirection>("auto");
   const [isLoading, setIsLoading] = useState(false);
   const [lastSourceLang, setLastSourceLang] = useState<string | null>(null);
+  // Exact pair that produced the visible output; Save/pronounce use this
+  // snapshot so editing the input afterwards cannot save a mismatched pair.
+  const [lastTranslation, setLastTranslation] = useState<{
+    input: string;
+    output: string;
+    sourceLang: string;
+  } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const installIdRef = useRef<string | null>(null);
 
@@ -179,6 +192,10 @@ export function QuickTranslator({
       toast.error("Enter some text to translate");
       return;
     }
+    if (text.length > MAX_INPUT_LENGTH) {
+      toast.error(`Text is too long (max ${MAX_INPUT_LENGTH} characters)`);
+      return;
+    }
 
     setIsLoading(true);
     setOutput("");
@@ -208,6 +225,7 @@ export function QuickTranslator({
 
       if (proxyResult.translation) {
         setOutput(proxyResult.translation);
+        setLastTranslation({ input: text, output: proxyResult.translation, sourceLang });
         return;
       }
 
@@ -216,6 +234,7 @@ export function QuickTranslator({
       const fallback = await requestMyMemoryTranslation(text, sourceLang, targetLang, fetchImpl);
       if (fallback) {
         setOutput(fallback);
+        setLastTranslation({ input: text, output: fallback, sourceLang });
         return;
       }
 
@@ -248,12 +267,22 @@ export function QuickTranslator({
       setInput(output);
       setOutput(input);
       setLastSourceLang((lang) => (lang === "en" ? "fa" : lang === "fa" ? "en" : lang));
+      setLastTranslation((prev) =>
+        prev
+          ? {
+              input: prev.output,
+              output: prev.input,
+              sourceLang: prev.sourceLang === "en" ? "fa" : "en",
+            }
+          : prev,
+      );
     }
   }, [input, output]);
 
   const clearInput = useCallback(() => {
     setInput("");
     setOutput("");
+    setLastTranslation(null);
     setLastSourceLang(null);
     textareaRef.current?.focus();
   }, []);
@@ -267,8 +296,11 @@ export function QuickTranslator({
   }, [output]);
 
   // English text for pronunciation: input when EN→FA, output when FA→EN.
-  const englishText =
-    lastSourceLang === "en" ? input.trim() : lastSourceLang === "fa" ? output.trim() : "";
+  const englishText = lastTranslation
+    ? lastTranslation.sourceLang === "en"
+      ? lastTranslation.input
+      : lastTranslation.output
+    : "";
   const canPronounce = englishText.length > 0;
 
   const pronounce = useCallback(() => {
@@ -295,15 +327,14 @@ export function QuickTranslator({
   }, [englishText, audioEnabled]);
 
   const saveWord = useCallback(() => {
-    if (!input.trim() || !output.trim() || !onSaveWord) return;
-    const sourceLang = lastSourceLang ?? resolveLanguages(input, direction).sourceLang;
+    if (!lastTranslation || !onSaveWord) return;
     // VocaVault stores the English word alongside its Persian meaning.
-    if (sourceLang === "en") {
-      onSaveWord(input.trim(), output.trim());
+    if (lastTranslation.sourceLang === "en") {
+      onSaveWord(lastTranslation.input, lastTranslation.output);
     } else {
-      onSaveWord(output.trim(), input.trim());
+      onSaveWord(lastTranslation.output, lastTranslation.input);
     }
-  }, [input, output, direction, lastSourceLang, onSaveWord]);
+  }, [lastTranslation, onSaveWord]);
 
   return (
     <div className="quick-translator" onKeyDown={handleKeyDown}>
@@ -340,7 +371,14 @@ export function QuickTranslator({
         <Textarea
           ref={textareaRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            // The visible output belongs to the previous input; drop it so
+            // it can never be copied/saved against edited text.
+            setOutput("");
+            setLastTranslation(null);
+            setLastSourceLang(null);
+          }}
           placeholder="Enter text to translate..."
           className="qt-input"
           dir={containsPersianScript(input) ? "rtl" : "ltr"}
@@ -358,12 +396,16 @@ export function QuickTranslator({
           </Button>
         )}
       </div>
+      <div className="qt-char-count" aria-live="polite">
+        {input.trim().length}/{MAX_INPUT_LENGTH}
+        {input.trim().length > MAX_INPUT_LENGTH ? " — too long to translate" : ""}
+      </div>
 
       <Button
         size="sm"
         className="qt-translate-btn"
         onClick={() => void translate()}
-        disabled={isLoading || !input.trim()}
+        disabled={isLoading || !input.trim() || input.trim().length > MAX_INPUT_LENGTH}
         aria-label="Translate"
       >
         {isLoading ? (

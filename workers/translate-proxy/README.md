@@ -35,8 +35,8 @@ Or on error:
 | Feature            | Implementation                                        |
 | ------------------ | ----------------------------------------------------- |
 | API key protection | Key stored in Cloudflare secret, never sent to client |
-| CORS               | Strict origin allowlist via `ALLOWED_ORIGINS`         |
-| Rate limiting      | 30 requests / minute per IP (KV-backed or in-memory)  |
+| CORS               | Any browser-extension origin; other origins via `ALLOWED_ORIGINS` allowlist |
+| Rate limiting      | 30 req/min per client, 120 req/min per IP (KV or in-memory) |
 | Input validation   | Max lengths, required fields, type checks             |
 | Error sanitization | Upstream errors never leak secrets or internal paths  |
 
@@ -49,9 +49,12 @@ Or on error:
 ## Deployment
 
 1. Copy `wrangler.toml.example` to `wrangler.toml`.
-2. Update `ALLOWED_ORIGINS` to include your extension ID:
+2. Extension origins (`chrome-extension://…`, `moz-extension://…`) are
+   accepted automatically — unpacked installs each get a different ID, so an
+   exact allowlist cannot cover every user. Set `ALLOWED_ORIGINS` only for
+   extra non-extension origins (e.g. local dev):
    ```
-   ALLOWED_ORIGINS = "chrome-extension://your-extension-id"
+   ALLOWED_ORIGINS = "http://localhost:5173"
    ```
 3. Set the API key as a secret:
    ```bash
